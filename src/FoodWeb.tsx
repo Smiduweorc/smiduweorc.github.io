@@ -10,8 +10,8 @@ import { Plate } from "./vivarium/artwork";
 import { SpecimenLink } from "./SpecimenLink";
 import { SPECIMENS, byId, type Specimen } from "./specimens";
 
-const W = 1200;
-const H = 680;
+const W = 1400;
+const H = 900;
 
 const NODES: Record<string, { x: number; y: number }> = {
 	"aphid-template": { x: 150, y: 110 },
@@ -20,13 +20,17 @@ const NODES: Record<string, { x: number; y: number }> = {
 	darter: { x: 430, y: 330 },
 	firefly: { x: 700, y: 110 },
 	repletes: { x: 1030, y: 110 },
-	mycocepurus: { x: 700, y: 360 },
-	lacewing: { x: 1030, y: 340 },
-	antlion: { x: 1030, y: 610 },
+	// The webhook handlers: a triangle under Firefly. fishhook-ant checks the
+	// sender, mycocepurus runs it once, burying-beetle keeps the order.
+	mycocepurus: { x: 700, y: 400 },
+	"fishhook-ant": { x: 400, y: 650 },
+	"burying-beetle": { x: 1000, y: 650 },
+	lacewing: { x: 1270, y: 340 },
+	antlion: { x: 1270, y: 620 },
 };
 
 // The cocoon casts' box, below the web; no edge runs to it.
-const BOX = { x: 600, y: 605, w: 420, h: 120 };
+const BOX = { x: 490, y: 770, w: 420, h: 110 };
 const COCOONS = SPECIMENS.filter((s) => s.art === "cocoon");
 
 type Edge = {
@@ -46,6 +50,13 @@ const EDGES: Edge[] = [
 	{ from: "firefly", to: "repletes", kind: "hands", label: "caching" },
 	{ from: "mycocepurus", to: "firefly", kind: "hands", label: "retries, single-flight" },
 	{ from: "aphid-template", to: "firefly", kind: "hands", label: "its transport" },
+	// From the boundaries guides of fishhook-ant and burying-beetle.
+	{ from: "fishhook-ant", to: "mycocepurus", kind: "hands", label: "duplicate deliveries" },
+	{ from: "fishhook-ant", to: "burying-beetle", kind: "hands", label: "out-of-order events" },
+	{ from: "burying-beetle", to: "fishhook-ant", kind: "hands", label: "who sent it" },
+	{ from: "burying-beetle", to: "mycocepurus", kind: "hands", label: "duplicate deliveries" },
+	{ from: "fishhook-ant", to: "firefly", kind: "hands", label: "retries, timeouts" },
+	{ from: "burying-beetle", to: "firefly", kind: "hands", label: "retries" },
 ];
 
 // Edges stop this far short of a node's centre, so arrowheads clear the drawing.

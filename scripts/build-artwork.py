@@ -64,6 +64,9 @@ OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "public", "collection")
 # in white line art. The mesh inside each wing comes through as texture, which
 # makes it the heaviest file here, and the two blue eyes mask as dim spots.
 #
+# fishhook-ant and burying-beetle are plain line art on black and go in
+# whole. The ant's eye and the beetle's two eyes mask as rings or dim spots.
+#
 # RoveBeetle is Repletes' scene again, rule and starfield, but the stars sit
 # all round the body, so no band can cut them out. The rule goes with the
 # crop, and the stars go in despeckle(): the animal is one connected stroke
@@ -85,6 +88,8 @@ SOURCES: dict[str, tuple[str, str, float, float]] = {
     "bollworm": ("bollworm", "logo.png", 0.0, 1.0),
     "Argia": ("argia", "logo.png", 0.0, 0.71),
     "RoveBeetle": ("rove-beetle", "logo.png", 0.18, 1.0),
+    "fishhook-ant": ("fishhook-ant", "logo.png", 0.0, 1.0),
+    "Burying-Beetle": ("burying-beetle", "logo.png", 0.0, 1.0),
 }
 
 # Bagworm is cut at the row above the can's rim, which leaves the bottom

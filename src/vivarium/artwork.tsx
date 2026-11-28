@@ -152,6 +152,22 @@ export const ARTWORK = {
 		ratio: 573 / 261,
 		scale: 0.85,
 	},
+	// Side-on, the hooked spines on its back drawn large, as the README
+	// admits. Wide with the legs splayed, so about the leafcutter's width.
+	"fishhook-ant": {
+		kind: "mask",
+		src: "/collection/fishhook-ant.png",
+		ratio: 668 / 403,
+		scale: 0.85,
+	},
+	// Three-quarter view, nearly square, with the elytra's bands drawn as
+	// outlines. A beetle that fills its box, so it gets a little less.
+	"burying-beetle": {
+		kind: "mask",
+		src: "/collection/burying-beetle.png",
+		ratio: 341 / 335,
+		scale: 0.75,
+	},
 	// Same scene as Repletes, rule and starfield, but the stars are all round
 	// the body, so build-artwork.py despeckles it instead of cropping.
 	"rove-beetle": {

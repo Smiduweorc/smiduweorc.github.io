@@ -43,6 +43,8 @@ const FACES: Partial<Record<string, "left" | "right">> = {
 	bagworm: "right",
 	bollworm: "right",
 	argia: "right",
+	"burying-beetle": "left",
+	"fishhook-ant": "left",
 	"rove-beetle": "right",
 	"dung-beetle-template": "left",
 	firefly: "left",

@@ -767,6 +767,77 @@ export const SPECIMENS: Specimen[] = [
 		note: "a monarch migrates thousands of miles. this one only goes as far as apple's servers.",
 		quip: "it brought the photos back. every size of every one.",
 	},
+	{
+		id: "fishhook-ant",
+		name: "fishhook-ant",
+		binomial: "Polyrhachis signata",
+		kind: "library",
+		art: "fishhook-ant",
+		inTank: true,
+		crumb: "forged signature",
+		tagline:
+			"Checks a webhook was signed by its sender, over the raw body, before your handler sees it.",
+		description:
+			"Verifies a webhook delivery's signature over the raw body, in constant time, before any handler runs. Presets cover Standard Webhooks, Stripe, Slack, Discord, GitHub, Shopify and Linear, and any other sender that signs with HMAC-SHA256 or Ed25519 can be described as a scheme. There are no defaults for the key, the timestamp tolerance or the replay store: you pass all three. Anything that loosens a check is named unsafe*, so one grep finds every loosened choice in a codebase: unsafeTolerance for a window above 300 seconds, unsafeAcceptReplays to take the same delivery every time it arrives. A refused delivery throws a FishhookError whose code says why, to be answered with a 4xx. The cryptography is Web Crypto, with no runtime dependencies, and an http subpath reads a Request with a body size limit.",
+		taxonomy: {
+			order: "TypeScript, ESM, Node 22+ or Bun",
+			habitat: "the first line of a webhook handler",
+			diet: "replayed deliveries and forged signatures",
+			stage: "released",
+			described: "November 2026",
+		},
+		tags: [
+			"TypeScript",
+			"webhooks",
+			"signature verification",
+			"HMAC",
+			"Ed25519",
+			"replay protection",
+			"zero dependencies",
+		],
+		links: [
+			{ label: "GitHub", href: `${GH}/fishhook-ant` },
+			{ label: "npm", href: "https://www.npmjs.com/package/fishhook-ant" },
+			{ label: "Docs", href: "https://smiduweorc.github.io/fishhook-ant/" },
+		],
+		note: "hooked spines on its back. whatever grabs one stays hooked. yes, they look like a plane's tail.",
+		quip: "wrong signature. back you go.",
+	},
+	{
+		id: "burying-beetle",
+		name: "burying-beetle",
+		binomial: "Nicrophorus sepeliens",
+		kind: "library",
+		art: "burying-beetle",
+		inTank: true,
+		crumb: "late update",
+		tagline:
+			"Drops stale and out-of-order events per entity, and keeps deleted entities deleted.",
+		description:
+			"Decides, per entity, whether an event is newer than what you already applied. You read four values out of your own payload: a scope, an ID, a version and whether it is a delete, and advance answers apply, stale or deleted. A version is a non-negative integer, a bigint, or a tuple of them compared left to right; strings are refused, so dates become numbers. A delete leaves a tombstone, so a late update cannot dig the entity back up, and by default it stays buried forever. Two options loosen that and both are named unsafe*: unsafeAllowRecreate for IDs that get reused, and unsafeTombstoneExpiry. MemoryStore is for one process; for more, implement Store, one atomic method, and run checkStore against it. A guide has a Postgres store that runs inside your own transaction. Works on any event stream: webhooks, queue messages, change-data-capture rows. It does not check who sent the event (that is fishhook-ant) or run a handler once per retry (that is mycocepurus-smithii).",
+		taxonomy: {
+			order: "TypeScript, ESM, Node 22+ or Bun",
+			habitat: "an event consumer that writes to a database",
+			diet: "late updates to things already deleted",
+			stage: "released",
+			described: "November 2026",
+		},
+		tags: [
+			"TypeScript",
+			"event ordering",
+			"tombstones",
+			"webhooks",
+			"CDC",
+			"zero dependencies",
+		],
+		links: [
+			{ label: "GitHub", href: `${GH}/Burying-Beetle` },
+			{ label: "npm", href: "https://www.npmjs.com/package/burying-beetle" },
+			{ label: "Docs", href: "https://smiduweorc.github.io/Burying-Beetle/" },
+		],
+		note: "buries what died and it stays buried. sibling of fishhook-ant, from the same webhook handlers.",
+		quip: "that one's dead. it's staying dead.",
+	},
 ];
 
 export const byId = (id: string): Specimen | undefined =>

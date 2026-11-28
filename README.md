@@ -73,6 +73,11 @@ the rule the ant hangs from, because luminance cannot tell the scenery and the
 starfield behind it from the animal. Argia's is cut above the lower of the two
 lines it perches on, for the same reason.
 
+fishhook-ant and burying-beetle go in whole. fishhook-ant is side-on with
+the hooked spines on its back drawn large, and its eye masks as a dim spot.
+burying-beetle is a three-quarter view, nearly square, with its eyes as two
+rings and the bands on its wing cases kept as outlines rather than fill.
+
 ## Deploying
 
 `.github/workflows/deploy.yml` builds and publishes on every push to `main`.

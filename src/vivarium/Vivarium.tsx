@@ -186,6 +186,10 @@ const HABITS: Record<string, Habit> = {
 	"aphid-template": { mode: "walk", mm: 2.5, pace: 6, burst: [1, 3], rest: [2, 6] },
 	mycocepurus: { mode: "walk", mm: 2.5, pace: 22, burst: [0.6, 2], rest: [0.3, 1.2], clones: true },
 	cephalote: { mode: "walk", mm: 5, pace: 20, burst: [0.6, 2], rest: [0.4, 1.5], stand: "guard" },
+	// Polyrhachis: a mid-sized ant, quick and twitchy.
+	"fishhook-ant": { mode: "walk", mm: 8, pace: 18, burst: [0.6, 2], rest: [0.5, 1.5] },
+	// Nicrophorus: a heavy, slow digger that stays put once it has something.
+	"burying-beetle": { mode: "walk", mm: 22, pace: 9, burst: [1, 3], rest: [2, 5] },
 	"leafcutter-ant": { mode: "walk", mm: 9, pace: 26, burst: [1, 3], rest: [0.3, 1] },
 	repletes: { mode: "walk", mm: 10, pace: 5, burst: [0.8, 2], rest: [3, 8] },
 	termite: { mode: "climb", mm: 6, pace: 12, burst: [1, 3], rest: [0.6, 2] },
@@ -321,6 +325,7 @@ const TANK_DEPTH: Record<string, number> = {
 	// the floor behind it, one line each.
 	"dung-beetle-template": 0.06,
 	argia: 0.34,
+	"fishhook-ant": 0.37,
 	"leafcutter-ant": 0.4,
 	lacewing: 0.46,
 	"aphid-template": 0.52,
@@ -329,6 +334,7 @@ const TANK_DEPTH: Record<string, number> = {
 	cephalote: 0.7,
 	mycocepurus: 0.76,
 	"rove-beetle": 0.82,
+	"burying-beetle": 0.85,
 	repletes: 0.88,
 	phasmid: 0.93,
 	// Climbers and the flyer: how far back they are drawn, nothing more.
