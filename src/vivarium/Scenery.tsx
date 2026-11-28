@@ -77,9 +77,14 @@ function Tuft({ className = "" }: { className?: string }) {
 	);
 }
 
-function Vine({ className = "" }: { className?: string }) {
+function Vine({ className = "", stretch = false }: { className?: string; stretch?: boolean }) {
 	return (
-		<svg viewBox="0 0 60 220" className={className} aria-hidden="true">
+		<svg
+			viewBox="0 0 60 220"
+			className={className}
+			aria-hidden="true"
+			preserveAspectRatio={stretch ? "none" : undefined}
+		>
 			<g {...stroke}>
 				<path d="M30 0 C 22 30, 40 56, 30 86 C 22 110, 38 136, 30 164 C 26 182, 32 200, 28 214" />
 				<path d="M30 40 C 40 34, 50 36, 54 42 C 46 48, 36 48, 30 40 Z" />
@@ -93,9 +98,150 @@ function Vine({ className = "" }: { className?: string }) {
 
 export function Scenery() {
 	return (
+		<>
+			<WideScenery />
+			<TallScenery />
+		</>
+	);
+}
+
+// Which one shows is CSS's call, on the same rule as the tank's height, so
+// the prerendered page is already right before any script runs.
+const WIDE = "max-[700px]:portrait:hidden";
+const TALL = "hidden max-[700px]:portrait:block";
+
+// The tall tank's levels, as shares of its width and height. The vivarium
+// walks the animals on these same numbers, so the drawing and the walking
+// cannot drift apart.
+/** The ground's share of a tall tank. */
+export const GROUND_BAND_TALL = 0.12;
+/** How deep a bridge's deck is, as a share of the tank's height. */
+export const BRIDGE_BAND = 0.035;
+/** Level 1 and up: where each bridge's deck meets its front edge, and how
+ *  far across it reaches. Each is fixed to one wall. */
+export const BRIDGES = [
+	{ deck: 0.66, x0: 0, x1: 0.8 },
+	{ deck: 0.4, x0: 0.2, x1: 1 },
+] as const;
+/** Ladders, each from one level to the next one up, at this share of the width. */
+export const LADDERS = [
+	{ x: 0.68, lower: 0, upper: 1 },
+	{ x: 0.32, lower: 1, upper: 2 },
+] as const;
+/** The depth on a level where a ladder stands, 0 front to 1 back. */
+export const LADDER_DEPTH = 0.5;
+/** Matches WALL_PAD in Vivarium.tsx: the ground's front edge, in px. */
+const GROUND_PAD = 8;
+
+const pct = (v: number) => `${v * 100}%`;
+
+/** Where the feet are at LADDER_DEPTH on a level, as a CSS top. */
+function levelTop(level: number): string {
+	if (level === 0) {
+		return `calc(100% - ${GROUND_PAD}px - ${pct(GROUND_BAND_TALL * LADDER_DEPTH)})`;
+	}
+	return pct(BRIDGES[level - 1].deck - BRIDGE_BAND * LADDER_DEPTH);
+}
+
+/** A plank bridge: the deck seen from a little above, its front board, and
+ *  the brackets holding it to the wall. */
+function Bridge({ deck, x0, x1 }: { deck: number; x0: number; x1: number }) {
+	const fromLeft = x0 === 0;
+	return (
+		<div
+			className="absolute"
+			style={{
+				left: pct(x0),
+				width: pct(x1 - x0),
+				top: pct(deck - BRIDGE_BAND),
+				height: pct(BRIDGE_BAND + 0.03),
+			}}
+		>
+			<svg viewBox="0 0 300 40" preserveAspectRatio="none" className="h-full w-full">
+				{/* The deck, and the gaps between its planks. */}
+				<path d="M0 1 L300 0 L300 21 L0 22 Z" className="fill-current opacity-25" />
+				<g {...stroke} opacity={0.5}>
+					{[38, 81, 119, 163, 204, 246].map((x) => (
+						<path key={x} d={`M${x} 1 L${x + 2} 21`} />
+					))}
+				</g>
+				{/* The front board. */}
+				<path d="M0 22 L300 21 L300 34 L0 35 Z" className="fill-current opacity-55" />
+				<g {...stroke}>
+					<path d="M0 22 C 80 21, 200 22, 300 21" />
+					<path d="M0 35 C 90 34, 210 35, 300 34" />
+				</g>
+			</svg>
+			{/* A bracket under the wall end, and a post under the free one. */}
+			<svg
+				viewBox="0 0 40 40"
+				className="absolute top-full h-10 w-10"
+				style={fromLeft ? { left: 0 } : { right: 0, transform: "scaleX(-1)" }}
+			>
+				<g {...stroke}>
+					<path d="M2 0 L2 38 M2 36 C 14 26, 26 12, 36 2" />
+				</g>
+			</svg>
+		</div>
+	);
+}
+
+/** Two rails and rungs, from one level's feet line to the next. */
+function Ladder({ x, lower, upper }: { x: number; lower: number; upper: number }) {
+	const rungs = 7;
+	return (
+		<div
+			className="absolute w-7 -translate-x-1/2"
+			style={{
+				left: pct(x),
+				top: `calc(${levelTop(upper)} - 6px)`,
+				bottom: `calc(100% - ${levelTop(lower)})`,
+			}}
+		>
+			<svg viewBox="0 0 28 100" preserveAspectRatio="none" className="h-full w-full">
+				<g {...stroke}>
+					<path d="M3 0 C 4 30, 2 70, 3 100" />
+					<path d="M25 0 C 24 34, 26 66, 25 100" />
+					{Array.from({ length: rungs }, (_, i) => {
+						const y = ((i + 0.6) / rungs) * 100;
+						return <path key={i} d={`M3 ${y} L25 ${y + 1}`} />;
+					})}
+				</g>
+			</svg>
+		</div>
+	);
+}
+
+/** A phone held upright: the floor is split into levels, two bridges and
+ *  the ground, joined by ladders, so the walkers are spread up the glass
+ *  instead of piled on one strip of dirt where no finger can pick them out. */
+function TallScenery() {
+	return (
 		<div
 			aria-hidden="true"
-			className="pointer-events-none absolute inset-0 text-theme-border"
+			className={"pointer-events-none absolute inset-0 text-theme-border " + TALL}
+		>
+			<Vine stretch className="absolute right-[6%] top-0 h-[30%] w-[12%] -scale-x-100" />
+			<Vine stretch className="absolute left-[8%] top-0 h-[20%] w-[10%]" />
+			{BRIDGES.map((b, i) => (
+				<Bridge key={i} {...b} />
+			))}
+			{LADDERS.map((l, i) => (
+				<Ladder key={i} {...l} />
+			))}
+			<Fern className="absolute bottom-0 left-[30%] h-[9%] w-auto" />
+			<Tuft className="absolute bottom-0 left-[12%] h-[5%] w-auto" />
+			<Tuft className="absolute bottom-0 left-[50%] h-[4%] w-auto -scale-x-100" />
+			<Substrate className="h-[15%]" />
+		</div>
+	);
+}
+
+function WideScenery() {
+	return (
+		<div
+			aria-hidden="true"
+			className={"pointer-events-none absolute inset-0 text-theme-border " + WIDE}
 		>
 			<Branch className="absolute bottom-0 left-[1%] h-[96%] w-auto" />
 			<Vine className="absolute left-[38%] top-0 h-[46%] w-auto" />
@@ -105,19 +251,20 @@ export function Scenery() {
 			<Tuft className="absolute bottom-0 left-[16%] h-[12%] w-auto" />
 			<Tuft className="absolute bottom-0 left-[47%] h-[10%] w-auto -scale-x-100" />
 			<Tuft className="absolute bottom-0 left-[66%] h-[13%] w-auto" />
-			<Substrate />
+			<Substrate className="h-[34%]" />
 		</div>
 	);
 }
 
-function Substrate() {
+function Substrate({ className }: { className: string }) {
 	return (
 		// Its top edge sits at the back of the vivarium's floor band
-		// (FLOOR_BAND, 30% of the tank), plus a little for the moss to rise.
+		// (FLOOR_BAND, 30% of the tank, or GROUND_BAND_TALL, 12%), plus a
+		// little for the moss to rise.
 		<svg
 			viewBox="0 0 400 120"
 			preserveAspectRatio="none"
-			className="absolute inset-x-0 bottom-0 h-[34%] w-full"
+			className={"absolute inset-x-0 bottom-0 w-full " + className}
 		>
 			<path
 				d="M0 14 C 40 4, 78 12, 116 8 C 154 4, 190 14, 230 10 C 268 6, 310 12, 348 6 C 372 2, 388 8, 400 6 L400 120 L0 120 Z"

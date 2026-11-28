@@ -22,7 +22,17 @@ import {
 	artworkRatio,
 	type ArtworkKey,
 } from "./artwork";
-import { Boll, CaveInside, CaveRock, Scenery } from "./Scenery";
+import {
+	BRIDGE_BAND,
+	BRIDGES,
+	Boll,
+	CaveInside,
+	CaveRock,
+	GROUND_BAND_TALL,
+	LADDER_DEPTH,
+	LADDERS,
+	Scenery,
+} from "./Scenery";
 import { usePrefersReducedMotion } from "../media";
 import { SpecimenLink } from "../SpecimenLink";
 import { tankSpecimens, type Specimen } from "../specimens";
@@ -30,6 +40,18 @@ import { tankSpecimens, type Specimen } from "../specimens";
 // Square root, not a straight line: a straight line leaves the aphid as a dot.
 const PX_PER_SQRT_MM = 16;
 const MIN_PX = 30; // below this the linework stops reading as legs
+// The smallest the animals get, on the narrowest tanks.
+const MIN_SIZE = 0.68;
+// Speed scales with size, but a phone-width tank of half-speed animals
+// looks switched off, so they never walk slower than this share of it.
+const MIN_PACE_SIZE = 0.85;
+// A narrow tank shortens the rests by this much, for the same reason.
+const NARROW_W = 700;
+const NARROW_REST = 0.5;
+// How long a finger on the glass scares them, as a hover would.
+const TOUCH_SCARE_MS = 900;
+// How long a name shown by a tap stays up.
+const LABEL_MS = 4000;
 const FLEE_RADIUS = 130; // px: pointer closer than this and it bolts
 // Panic multiplies cruising speed by up to this. A slow walker is still
 // slow at three times its pace; startled insects sprint.
@@ -45,6 +67,30 @@ const BEETLE_CALM_MS = 1200;
 const BEETLE_GIVE_UP_MS = 6000;
 const BEETLE_BRAVE_MS = 5000;
 const FLOOR_BAND = 0.3; // fraction of tank height the floor occupies
+// A phone held upright gets a tall tank in levels: the ground, and bridges
+// above it joined by ladders (Scenery.tsx draws them, from the same numbers).
+const isTall = (w: number, h: number) => h > w;
+/** The ground's share of the tank, by the tank's shape. */
+const floorBand = (w: number, h: number) => (isTall(w, h) ? GROUND_BAND_TALL : FLOOR_BAND);
+type Level = { y: number; band: number; x0: number; x1: number };
+/** Each level's front feet line, depth in px, and reach across. Level 0 is
+ *  the ground; a wide tank has only that. */
+function levelsFor(w: number, h: number): Level[] {
+	const ground = { y: h - WALL_PAD, band: h * floorBand(w, h), x0: 0, x1: w };
+	if (!isTall(w, h)) return [ground];
+	return [
+		ground,
+		...BRIDGES.map((b) => ({ y: h * b.deck, band: h * BRIDGE_BAND, x0: w * b.x0, x1: w * b.x1 })),
+	];
+}
+/** The ladder from one level towards another. */
+const ladderTowards = (from: number, to: number) =>
+	LADDERS.find((l) => (to > from ? l.lower === from : l.upper === from))!;
+// How often a walker starting a burst on a tall tank heads for a ladder.
+const LADDER_CHANCE = 0.22;
+// Which level each walker starts on, in TANK_DEPTH order. The ground has
+// the beetle, the nest and the cave already, so it gets fewer.
+const LEVEL_ORDER = [1, 2, 0];
 // The front of the floor, as a share of its depth, is the dung beetle's
 // lane, the way the cave is its room. Everyone else walks behind it, or a
 // walker crossing the beetle's line slides over and under it and its ball
@@ -89,6 +135,7 @@ const SHED_SCARE = 0.3; // how hard a start it takes to leave a skin behind
 const SKIN_LASTS_MS = 15_000;
 const SKIN_FADE_MS = 2000;
 const MAX_COPIES = 2;
+const NARROW_COPIES = 1; // on tanks under NARROW_W
 // Crumbs in the tank at once. More and the floor turns into a paper pile and
 // the line under the glass cannot keep up with who ate what.
 const MAX_CRUMBS = 3;
@@ -184,6 +231,10 @@ type Critter = {
 	sway: number; // radians, and only while a twig is holding still
 	/** A copy that has not come out yet. */
 	hidden: boolean;
+	/** Which level a walker is on: 0 the ground, then the bridges. */
+	level: number;
+	/** On a ladder, on the way to this level. */
+	climb: { to: number; x: number } | null;
 	el: HTMLElement | null;
 };
 
@@ -191,6 +242,10 @@ type Goal = {
 	x: number;
 	/** Walkers are sent to a depth on the floor, the rest to a height. */
 	depth: number;
+	/** And walkers to a level, by ladder if need be. */
+	level?: number;
+	/** Wandering, not sent: no hurry, and no rush past the rests. */
+	stroll?: boolean;
 	y: number;
 	/** performance.now() after which the trip is abandoned. */
 	until: number;
@@ -207,6 +262,7 @@ type Crumb = {
 	vy: number;
 	floor: number; // the y it comes to rest at
 	depth: number;
+	level: number;
 	landed: boolean;
 	eatenAt: number; // 0 until someone gets to it
 	el: HTMLElement | null;
@@ -335,6 +391,11 @@ export function Vivarium({
 	const caveRockRef = useRef<HTMLDivElement>(null);
 
 	const [hovered, setHovered] = useState<string | null>(null);
+	// Whether the last press on an animal was a finger, and when a label a
+	// tap brought up is taken down again.
+	const touchedRef = useRef(false);
+	const labelTimerRef = useRef(0);
+	const labelledRef = useRef(false);
 	// The notes on the glass are for a first look. The first time anyone
 	// does anything with the tank they fade, and that browser never sees
 	// them again. Off in the prerendered HTML, which cannot know.
@@ -421,6 +482,8 @@ export function Vivarium({
 				stillUntil: 0,
 				sway: 0,
 				hidden: false,
+				level: 0,
+				climb: null,
 				el: null,
 			};
 		});
@@ -432,9 +495,10 @@ export function Vivarium({
 	}
 
 	/** Feet line for a given depth: further back sits higher up the glass. */
-	const floorY = useCallback((depth: number) => {
-		const { h } = boundsRef.current;
-		return h - WALL_PAD - depth * (h * FLOOR_BAND);
+	const floorY = useCallback((depth: number, level = 0) => {
+		const { w, h } = boundsRef.current;
+		const l = levelsFor(w, h)[level] ?? levelsFor(w, h)[0];
+		return l.y - depth * l.band;
 	}, []);
 
 	const beetle = () =>
@@ -508,6 +572,23 @@ export function Vivarium({
 			return;
 		}
 
+		if (c.climb) {
+			// On a ladder: turned to face up it or down it, the drawing's
+			// own head end first. Turning about the feet swings the body to
+			// one side (left going up, right going down), so it is moved back
+			// by half its height to sit over the ladder.
+			const up = floorY(LADDER_DEPTH, c.climb.to) < c.y;
+			const native = DRAWN_FACING_LEFT.has(c.specimen.id) ? -1 : 1;
+			const stand = c.flip === -1 ? ` translateY(${c.height}px)` : "";
+			c.el.style.transformOrigin = "center bottom";
+			c.el.style.transform =
+				`translate3d(${c.x - c.width / 2 + ((up ? 1 : -1) * c.height * scale) / 2}px, ${c.y - c.height}px, 0) ` +
+				`rotate(${up ? -90 : 90}deg) scale(${scale * native}, ${scale * c.flip})` +
+				stand;
+			c.el.style.zIndex = String(10 + Math.round(c.y));
+			return;
+		}
+
 		if (c.habit.inch) {
 			// Bunched up and stretched out in turn, along the floor, with the
 			// back end staying put: origin at the tail.
@@ -549,7 +630,7 @@ export function Vivarium({
 			`scale(${scale * face}, ${scale * c.flip})` +
 			stand;
 		c.el.style.zIndex = String(10 + Math.round(c.y));
-	}, []);
+	}, [floorY]);
 
 	/** Start a trip to the cave from a pellet, sized to finish growing as it
 	 *  arrives, however far away the beetle happens to be. */
@@ -575,22 +656,44 @@ export function Vivarium({
 			if (!el) return;
 			const r = el.getBoundingClientRect();
 			// A phone-width tank gets smaller animals rather than a pile of them.
-			const size = clamp(r.width / 1200, 0.5, 1.4);
+			// Not below MIN_SIZE, though: any smaller and they are specks.
+			const size = clamp(r.width / 1200, MIN_SIZE, 1.4);
+			const wasTall = isTall(boundsRef.current.w, boundsRef.current.h);
 			boundsRef.current = { w: r.width, h: r.height, size };
+			const tall = isTall(r.width, r.height);
+			const levels = levelsFor(r.width, r.height);
+			// Turning the phone round changes how many levels there are, so
+			// the walkers are dealt out to them again.
+			if (reseed || tall !== wasTall) {
+				let n = 0;
+				for (const c of crittersRef.current) {
+					c.climb = null;
+					if (c.goal?.stroll) c.goal = null;
+					if (c.goal?.level) c.goal.level = Math.min(c.goal.level, levels.length - 1);
+					const climbs = c.habit.mode === "walk" && c.habit.stand !== "guard";
+					c.level = tall && climbs ? LEVEL_ORDER[n++ % LEVEL_ORDER.length] : 0;
+				}
+			}
 			const list = crittersRef.current;
-			const air = r.height * (1 - FLOOR_BAND);
+			const air = r.height * (1 - floorBand(r.width, r.height));
 			// The copies come last and start hidden, so they take no place.
 			const out = list.filter((c) => !c.hidden).length;
 			list.forEach((c, i) => {
 				const pad = WALL_PAD + (c.width * size) / 2;
+				const span = levels[c.level] ?? levels[0];
 				if (reseed && !c.hidden) {
 					// Spaced across the width so nobody spawns on top of anyone.
 					c.x = pad + ((i + 0.5) / out) * Math.max(0, r.width - pad * 2);
+					if (c.level > 0) c.x = rand(span.x0 + pad, span.x1 - pad);
 					if (c.habit.mode === "climb") c.y = rand(r.height * 0.15, r.height * 0.6);
 					if (c.habit.mode === "fly") c.y = air * 0.35;
 				}
 				c.x = clamp(c.x, pad, r.width - pad);
-				if (c.habit.mode === "walk" || c.habit.mode === "roll") c.y = floorY(c.depth);
+				if (c.habit.mode === "walk") {
+					c.x = clamp(c.x, span.x0 + pad, span.x1 - pad);
+					c.y = floorY(c.depth, c.level);
+				}
+				if (c.habit.mode === "roll") c.y = floorY(c.depth);
 				else c.y = clamp(c.y, pad, r.height - pad);
 			});
 
@@ -637,6 +740,11 @@ export function Vivarium({
 	/** Bring out one more of a clonal animal, beside the one that just ate.
 	 *  False once they are all out. */
 	const copyOf = useCallback((parent: Critter, now: number): boolean => {
+		// A phone-width floor has room for one copy, not a crowd.
+		const out = crittersRef.current.filter(
+			(c) => !c.hidden && c.specimen === parent.specimen && c.key !== parent.specimen.id,
+		).length;
+		if (boundsRef.current.w < NARROW_W && out >= NARROW_COPIES) return false;
 		const copy = crittersRef.current.find(
 			(c) => c.hidden && c.specimen === parent.specimen,
 		);
@@ -645,12 +753,15 @@ export function Vivarium({
 		copy.x = parent.x;
 		copy.y = parent.y;
 		copy.depth = parent.depth;
+		copy.level = parent.climb?.to ?? parent.level;
+		copy.climb = null;
+		if (parent.climb) copy.y = floorY(copy.depth, copy.level);
 		copy.dir = parent.dir === 1 ? -1 : 1;
 		copy.heading = copy.target = copy.dir === 1 ? 0 : Math.PI;
 		copy.restUntil = 0;
 		copy.moveUntil = now + 1500;
 		return true;
-	}, []);
+	}, [floorY]);
 
 	const ate = useCallback((c: Critter, label: string, copied: boolean) => {
 		setSaid(
@@ -668,6 +779,7 @@ export function Vivarium({
 		eater.goal = {
 			x: k.x,
 			depth: k.depth,
+			level: k.level,
 			y: Math.min(k.floor - half, h - WALL_PAD - half),
 			until: now + GOAL_GIVE_UP_MS,
 			onGiveUp: () => {
@@ -708,21 +820,26 @@ export function Vivarium({
 			ate(eater, specimen.crumb, false);
 			return;
 		}
-		const { w, size } = boundsRef.current;
+		const { w, h, size } = boundsRef.current;
 		const walker = eater.habit.mode === "walk";
 		const pad = WALL_PAD + (eater.width * size) / 2;
+		// A walker's crumb lands on its own level, or the one it is climbing to.
+		const level = walker ? (eater.climb?.to ?? eater.level) : 0;
+		const span = levelsFor(w, h)[level] ?? levelsFor(w, h)[0];
 		// Walkers cannot pass the cave mouth, so nothing for them lands beyond it.
-		const right = (walker ? caveMouthX() : w) - pad;
+		const left = (walker ? span.x0 : 0) + pad;
+		const right = (walker ? (level === 0 ? caveMouthX() : span.x1) : w) - pad;
 		const depth = walker ? eater.depth : 0.5;
 		crumbsRef.current.push({
 			id: ++crumbIdRef.current,
 			specimen,
 			label: specimen.crumb,
-			x: clamp(at?.x ?? rand(pad, right), pad, Math.max(pad, right)),
+			x: clamp(at?.x ?? rand(left, right), left, Math.max(left, right)),
 			y: at?.y ?? 0,
 			vy: 0,
-			floor: floorY(depth),
+			floor: floorY(depth, level),
 			depth,
+			level,
 			landed: false,
 			eatenAt: 0,
 			el: null,
@@ -759,7 +876,7 @@ export function Vivarium({
 			const dt = Math.min((now - last) / 1000, 0.05); // cap after a tab switch
 			last = now;
 			const { w, h, size } = boundsRef.current;
-			const band = h * FLOOR_BAND;
+			const band = h * floorBand(w, h);
 			const scattering = now < scatterUntilRef.current;
 			const pointer = pointerRef.current;
 			const list = crittersRef.current;
@@ -909,9 +1026,30 @@ export function Vivarium({
 				}
 				const goal = c.goal;
 				const going = !!goal && !scared && !standing;
-				if (goal && going) {
+				// A walker sent to another level goes to the ladder first, and
+				// on to the next level up or down from the top of it.
+				const there = goal?.level ?? 0;
+				const ladder =
+					goal && mode === "walk" && !c.climb && there !== c.level
+						? ladderTowards(c.level, there)
+						: null;
+				const levelBand = (levelsFor(w, h)[c.level] ?? levelsFor(w, h)[0]).band;
+				if (goal && going && c.climb) {
+					c.restUntil = 0;
+					c.moveUntil = now + 500;
+				} else if (goal && going && ladder) {
+					const gx = ladder.x * w - c.x;
+					const gy = (LADDER_DEPTH - c.depth) * levelBand;
+					if (Math.hypot(gx, gy) <= GOAL_REACH) {
+						c.climb = { to: there > c.level ? c.level + 1 : c.level - 1, x: ladder.x * w };
+					} else {
+						c.target = Math.atan2(gy * 2, gx);
+					}
+					c.restUntil = 0;
+					c.moveUntil = now + 500;
+				} else if (goal && going) {
 					const gx = goal.x - c.x;
-					const gy = mode === "walk" ? (goal.depth - c.depth) * band : goal.y - c.y;
+					const gy = mode === "walk" ? (goal.depth - c.depth) * levelBand : goal.y - c.y;
 					if (Math.hypot(gx, gy) <= Math.max(GOAL_REACH, c.width * scale * 0.35)) {
 						c.goal = null;
 						c.restUntil = c.moveUntil = now + EAT_MS;
@@ -928,9 +1066,36 @@ export function Vivarium({
 				// Bursts: move for a while, stand still for a while. A scare
 				// cuts any rest short.
 				if (!scared && now >= c.moveUntil && now >= c.restUntil) {
-					c.restUntil = now + rand(...c.habit.rest) * 1000;
+					c.restUntil = now + rand(...c.habit.rest) * 1000 * (w < NARROW_W ? NARROW_REST : 1);
 					c.moveUntil = c.restUntil + rand(...c.habit.burst) * 1000;
 					c.target = pickHeading(c);
+					// Now and then a walker on a tall tank wanders off up or
+					// down a ladder, to somewhere on the next level.
+					if (
+						mode === "walk" &&
+						!c.goal &&
+						!c.climb &&
+						c.habit.stand !== "guard" &&
+						isTall(w, h) &&
+						Math.random() < LADDER_CHANCE
+					) {
+						const options = LADDERS.flatMap((l) =>
+							l.lower === c.level ? [l.upper] : l.upper === c.level ? [l.lower] : [],
+						);
+						const to = options[Math.floor(Math.random() * options.length)];
+						const span = levelsFor(w, h)[to];
+						const pad = padX + WALL_PAD;
+						c.goal = {
+							x: rand(span.x0 + pad, (to === 0 ? mouth : span.x1) - pad),
+							depth: rand(BEETLE_LANE, BACK_WALL),
+							level: to,
+							y: 0,
+							stroll: true,
+							until: now + GOAL_GIVE_UP_MS * 3,
+							onArrive: () => {},
+							onGiveUp: () => {},
+						};
+					}
 				}
 				const resting = !scared && now < c.restUntil;
 
@@ -952,8 +1117,9 @@ export function Vivarium({
 					continue;
 				}
 
-				const pace = going ? Math.max(c.habit.pace, GOAL_PACE) : c.habit.pace;
-				const speed = pace * size * (1 + (FLEE_BOOST - 1) * c.flee);
+				const hurry = going && !goal?.stroll;
+				const pace = hurry ? Math.max(c.habit.pace, GOAL_PACE) : c.habit.pace;
+				const speed = pace * Math.max(size, MIN_PACE_SIZE) * (1 + (FLEE_BOOST - 1) * c.flee);
 				let travelled = speed * dt;
 				if (c.habit.inch) {
 					// One bunch-and-stretch a second or so, faster when scared,
@@ -966,21 +1132,37 @@ export function Vivarium({
 					c.gait += (travelled * GAIT_PER_PX * 40) / c.width;
 				}
 
-				if (mode === "walk") {
+				if (mode === "walk" && c.climb) {
+					// Up or down the rungs, at its own pace, to the same depth
+					// on the next level.
+					c.x = c.climb.x;
+					c.depth = LADDER_DEPTH;
+					const top = floorY(LADDER_DEPTH, c.climb.to);
+					c.y += Math.sign(top - c.y) * Math.min(travelled, Math.abs(top - c.y));
+					if (Math.abs(top - c.y) < 0.5) {
+						c.level = c.climb.to;
+						c.climb = null;
+						c.y = top;
+						c.target = Math.random() < 0.5 ? 0 : Math.PI;
+					}
+				} else if (mode === "walk") {
+					const span = levelsFor(w, h)[c.level] ?? levelsFor(w, h)[0];
 					c.x += vx * travelled;
-					c.depth += (vy * travelled * 0.5) / band;
-					// The glass, and the cave mouth, which is the dung beetle's,
-					// so it is the right-hand wall for everyone else.
-					const right = mouth - padX;
-					if (c.x <= padX || c.x >= right) {
-						c.x = clamp(c.x, padX, right);
-						c.target = c.x <= padX ? rand(-0.3, 0.3) : Math.PI + rand(-0.3, 0.3);
+					c.depth += (vy * travelled * 0.5) / span.band;
+					// The glass, or the bridge's end; on the ground, the cave
+					// mouth, which is the dung beetle's, so it is the
+					// right-hand wall for everyone else.
+					const left = span.x0 + padX;
+					const right = (c.level === 0 ? mouth : span.x1) - padX;
+					if (c.x <= left || c.x >= right) {
+						c.x = clamp(c.x, left, right);
+						c.target = c.x <= left ? rand(-0.3, 0.3) : Math.PI + rand(-0.3, 0.3);
 					}
 					if (c.depth <= BEETLE_LANE || c.depth >= BACK_WALL) {
 						c.depth = clamp(c.depth, BEETLE_LANE, BACK_WALL);
 						c.target = -c.target;
 					}
-					c.y = floorY(c.depth);
+					c.y = floorY(c.depth, c.level);
 				} else if (mode === "climb" || mode === "fly") {
 					c.x += vx * travelled;
 					c.y += vy * travelled;
@@ -1015,6 +1197,10 @@ export function Vivarium({
 					const b = list[j];
 					if (b.hidden) continue;
 					if ((a.habit.mode === "fly") !== (b.habit.mode === "fly")) continue;
+					// Different levels, or one of them on a ladder: not in the way.
+					if (a.climb || b.climb) continue;
+					const walks = (c: Critter) => c.habit.mode === "walk" || c.habit.mode === "roll";
+					if (walks(a) && walks(b) && a.level !== b.level) continue;
 					const dx = b.x - a.x;
 					const dy = b.y - a.y;
 					const gap = Math.hypot(dx, dy);
@@ -1034,12 +1220,13 @@ export function Vivarium({
 						const shove = ((min - gap) / 2) * sign;
 						c.x += Math.cos(away) * shove;
 						if (c.habit.mode === "walk") {
+							const span = levelsFor(w, h)[c.level] ?? levelsFor(w, h)[0];
 							c.depth = clamp(
-								c.depth - (Math.sin(away) * shove) / band,
+								c.depth - (Math.sin(away) * shove) / span.band,
 								BEETLE_LANE,
 								BACK_WALL,
 							);
-							c.y = floorY(c.depth);
+							c.y = floorY(c.depth, c.level);
 						} else {
 							c.y += Math.sin(away) * shove;
 						}
@@ -1132,7 +1319,26 @@ export function Vivarium({
 		const r = e.currentTarget.getBoundingClientRect();
 		pointerRef.current = { x: e.clientX - r.left, y: e.clientY - r.top };
 	};
-	const onPointerLeave = () => {
+	// A finger has no hover, so a touch on the glass scares whatever is near
+	// it for a moment instead.
+	const touchTimerRef = useRef(0);
+	const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+		dismissNotes();
+		if (e.pointerType !== "touch") return;
+		// A tap on an animal is asking its name; scaring it off would leave
+		// nothing there for the second tap.
+		if ((e.target as Element).closest(".vivarium-critter")) return;
+		const r = e.currentTarget.getBoundingClientRect();
+		const at = { x: e.clientX - r.left, y: e.clientY - r.top };
+		pointerRef.current = at;
+		window.clearTimeout(touchTimerRef.current);
+		touchTimerRef.current = window.setTimeout(() => {
+			if (pointerRef.current === at) pointerRef.current = null;
+		}, TOUCH_SCARE_MS);
+	};
+	const onPointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+		// A lifted finger "leaves" at once; the touch scare runs its own clock.
+		if (e.pointerType === "touch") return;
 		pointerRef.current = null;
 	};
 
@@ -1154,7 +1360,7 @@ export function Vivarium({
 				ref={tankRef}
 				onPointerMove={onPointerMove}
 				onPointerLeave={onPointerLeave}
-				onPointerDown={dismissNotes}
+				onPointerDown={onPointerDown}
 				data-placed={placed || undefined}
 				data-lights={dark ? "out" : undefined}
 				data-note="the drawings are the projects' own logos, lifted straight out of their repos. the plants are stand-ins."
@@ -1163,7 +1369,7 @@ export function Vivarium({
 					// without a stacking context of its own those numbers would
 					// outrank the greeting, the card and anything else fixed
 					// over the page.
-					"vivarium-glass isolate relative h-[min(clamp(22rem,44vw,40rem),62vh)] w-full overflow-hidden border-y border-theme-border bg-theme-panel/40 " +
+					"vivarium-glass isolate relative h-[min(clamp(22rem,44vw,40rem),62vh)] max-[700px]:portrait:h-[70svh] w-full overflow-hidden border-y border-theme-border bg-theme-panel/40 " +
 					(shaking ? "vivarium-shake" : "")
 				}
 			>
@@ -1224,6 +1430,25 @@ export function Vivarium({
 						aria-hidden={c.key !== c.specimen.id || undefined}
 						tabIndex={c.key !== c.specimen.id ? -1 : undefined}
 						data-lit={c.habit.mode === "fly" || undefined}
+						onPointerDown={(e) => {
+							touchedRef.current = e.pointerType === "touch";
+							// Read now: a tap also fires mouseenter just before
+							// the click, which would put the label up first.
+							labelledRef.current = hovered === c.key;
+						}}
+						// A finger has no hover, so the first tap on an animal
+						// shows its name and only a second one opens the card.
+						onClickCapture={(e) => {
+							if (!touchedRef.current || labelledRef.current) return;
+							e.preventDefault();
+							e.stopPropagation();
+							setHovered(c.key);
+							window.clearTimeout(labelTimerRef.current);
+							labelTimerRef.current = window.setTimeout(
+								() => setHovered((h) => (h === c.key ? null : h)),
+								LABEL_MS,
+							);
+						}}
 						onMouseEnter={() => setHovered(c.key)}
 						onMouseLeave={() => setHovered((h) => (h === c.key ? null : h))}
 						onFocus={() => setHovered(c.key)}
@@ -1379,7 +1604,8 @@ export function Vivarium({
 				    them about. Left empty, it still holds its height. */}
 				<p aria-live="polite" className="min-h-5 w-full text-sm text-theme-comment">
 					{said ||
-						(reduced && "Reduced motion is on, so the collection is holding still.")}
+						(reduced &&
+							"Your device has asked for less motion, so the animals are resting. Tap one to meet it.")}
 					<noscript>
 						The animals need JavaScript to walk about. The whole collection is
 						in the journal below.
