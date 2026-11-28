@@ -11,7 +11,7 @@ import { SpecimenLink } from "./SpecimenLink";
 import { SPECIMENS, byId, type Specimen } from "./specimens";
 
 const W = 1400;
-const H = 900;
+const H = 960;
 
 const NODES: Record<string, { x: number; y: number }> = {
 	"aphid-template": { x: 150, y: 110 },
@@ -30,7 +30,7 @@ const NODES: Record<string, { x: number; y: number }> = {
 };
 
 // The cocoon casts' box, below the web; no edge runs to it.
-const BOX = { x: 490, y: 770, w: 420, h: 110 };
+const BOX = { x: 700, y: 850, w: 420, h: 80 };
 const COCOONS = SPECIMENS.filter((s) => s.art === "cocoon");
 
 type Edge = {
@@ -82,7 +82,9 @@ function geometry(e: Edge) {
 	const uy = dy / len;
 	const split = hasReverse(e) ? LOOP_SPLIT : 0;
 	const leave = NODE_CLEAR + CAPTION_CLEAR * Math.max(0, uy);
-	const arrive = NODE_CLEAR + CAPTION_CLEAR * Math.max(0, -uy);
+	// Arriving from below at any angle has to clear the whole caption: a long
+	// name like mycocepurus-smithii is wide enough to catch a diagonal too.
+	const arrive = NODE_CLEAR + (uy < 0 ? CAPTION_CLEAR * 1.5 : 0);
 	const sx = a.x + ux * leave - uy * split;
 	const sy = a.y + uy * leave + ux * split;
 	const ex = b.x - ux * arrive - uy * split;
@@ -201,6 +203,9 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 	// The animal under the pointer or the focus: its own edges stay and the
 	// rest fade, so one animal's relations can be read out of the tangle.
 	const [on, setOn] = useState<string | null>(null);
+	// At phone width the names would wrap into a column taller than the
+	// space left for it, over the animals. There it starts as one line.
+	const [castsOpen, setCastsOpen] = useState(false);
 	const faded = (e: Edge) => on !== null && e.from !== on && e.to !== on;
 	return (
 		<>
@@ -260,7 +265,7 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 
 			{/* Pinned by centre: at phone width the names wrap, so the box grows both ways. */}
 			<div
-				className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-sm border-2 border-dashed border-theme-border bg-theme-panel px-3 py-2 md:gap-2 md:px-4"
+				className="absolute z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-sm border-2 border-dashed border-theme-border bg-theme-panel px-3 py-2 md:gap-2 md:px-4"
 				style={{
 					left: `${(BOX.x / W) * 100}%`,
 					top: `${(BOX.y / H) * 100}%`,
@@ -268,8 +273,16 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 					minHeight: `${(BOX.h / H) * 100}%`,
 				}}
 			>
-				<span className="font-display text-xl text-theme-text-primary">templates</span>
-				<span className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+				<span className="font-display text-xl text-theme-text-primary max-md:hidden">templates</span>
+				<button
+					type="button"
+					aria-expanded={castsOpen}
+					onClick={() => setCastsOpen((o) => !o)}
+					className="font-display text-lg text-theme-text-primary md:hidden"
+				>
+					templates ({COCOONS.length}) {castsOpen ? "−" : "+"}
+				</button>
+				<span className={(castsOpen ? "flex" : "hidden") + " flex-wrap justify-center gap-x-3 gap-y-1 md:flex"}>
 					{COCOONS.map((s) => (
 						<SpecimenLink
 							key={s.id}
@@ -427,7 +440,7 @@ export function FoodWeb({ onOpen }: { onOpen: (s: Specimen) => void }) {
 			<div className="-mx-2 overflow-x-auto px-2 pb-8 pt-3">
 				<div
 					ref={frame}
-					className={"relative mx-auto w-full min-w-[46rem] max-w-[90rem]" + (gusting ? " web-gust" : "")}
+					className={"relative mx-auto w-full min-w-[54rem] max-w-[90rem]" + (gusting ? " web-gust" : "")}
 					style={{ aspectRatio: `${W} / ${H}` }}
 				>
 					{!loose && <Board onOpen={onOpen} />}
