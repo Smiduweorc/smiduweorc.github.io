@@ -404,6 +404,100 @@ html:not([data-js]) .journal-tab {
 .bw-zzz span:nth-child(2) { animation-delay: 0.5s; }
 .bw-zzz span:nth-child(3) { animation-delay: 1s; }
 
+/* The gate's stage (GateStage.tsx): one effect per intro line. */
+@keyframes bw-fly-in {
+	0% { transform: var(--from) rotate(calc(var(--rot) + 540deg)); opacity: 0; }
+	15% { opacity: 1; }
+	80% { transform: translate(0, -6px) rotate(calc(var(--rot) - 8deg)); }
+	100% { transform: rotate(var(--rot)); opacity: 1; }
+}
+.bw-fly-in { animation: bw-fly-in 0.9s cubic-bezier(0.2, 0.7, 0.3, 1.2) both; }
+
+@keyframes bw-pack {
+	from { transform: rotate(var(--rot)); opacity: 1; }
+	to { transform: var(--home) rotate(calc(var(--rot) + 360deg)) scale(0.2); opacity: 0; }
+}
+.bw-pack { animation: bw-pack 0.5s ease-in both; }
+
+@keyframes bw-stamp {
+	0% { transform: translateX(-50%) scale(1.8) rotate(-4deg); opacity: 0; }
+	60% { transform: translateX(-50%) scale(0.96) rotate(-2deg); opacity: 1; }
+	100% { transform: translateX(-50%) scale(1) rotate(-2deg); opacity: 1; }
+}
+.bw-stamp { animation: bw-stamp 0.45s cubic-bezier(0.5, 0, 0.6, 1.4) both; }
+@keyframes bw-fade-out { to { opacity: 0; transform: translateX(-50%) scale(0.9); } }
+.bw-stamp.bw-fade-out { animation: bw-fade-out 0.4s ease-in both; }
+
+@keyframes bw-spark {
+	0% { transform: translate(0, 0) scale(1); opacity: 1; }
+	100% { transform: var(--to) scale(0.2); opacity: 0; }
+}
+.bw-spark { animation: bw-spark 0.6s ease-out both; animation-delay: 0.25s; }
+
+@keyframes bw-scuttle {
+	0% { transform: translateX(-60vw); }
+	100% { transform: translateX(60vw); }
+}
+.bw-scuttle { animation: bw-scuttle 2.6s linear both; }
+@keyframes bw-wiggle {
+	0%, 100% { transform: rotate(-4deg) translateY(0); }
+	50% { transform: rotate(4deg) translateY(-2px); }
+}
+.bw-wiggle { animation: bw-wiggle 0.22s ease-in-out infinite; }
+
+@keyframes bw-forget {
+	0% { transform: translateY(20px); opacity: 0; filter: blur(0); }
+	20% { transform: translateY(0) rotate(-10deg); opacity: 1; }
+	50% { transform: translateY(-4px) rotate(8deg); opacity: 1; filter: blur(0); }
+	100% { transform: translateY(-30px) rotate(20deg); opacity: 0; filter: blur(6px); }
+}
+.bw-forget { animation: bw-forget 3.6s ease-in-out both; }
+
+@property --r { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sx { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sy { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.bw-spotlight {
+	--px: calc(var(--cx) + var(--sx));
+	--py: calc(var(--cy) + var(--sy));
+	background: radial-gradient(
+		circle var(--r) at var(--px) var(--py),
+		rgb(255 236 190 / 0.1) 0%,
+		rgb(255 236 190 / 0.04) 70%,
+		rgb(0 0 0 / 0.78) 100%
+	);
+	transition: --r 0.6s cubic-bezier(0.3, 1.4, 0.5, 1), --sx 0.6s ease, --sy 0.6s ease, opacity 0.5s;
+}
+/* A soft cone: the outer box blurs, the inner one is the cone shape, so
+   the blur softens the edges rather than being clipped by them. */
+.bw-beam {
+	position: absolute;
+	top: 0;
+	left: calc(var(--px) - var(--r) * 0.8);
+	width: calc(var(--r) * 1.6);
+	height: var(--py);
+	filter: blur(14px);
+	transition: opacity 0.3s;
+}
+.bw-beam::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%);
+	background: linear-gradient(to bottom, rgb(255 236 190 / 0.14), rgb(255 236 190 / 0.05) 80%, transparent);
+}
+.bw-spot-open { transition-duration: 0.9s; transition-timing-function: ease-in; }
+@keyframes bw-spot-flicker {
+	0%, 100% { opacity: 1; } 8% { opacity: 0.4; } 12% { opacity: 1; } 18% { opacity: 0.6; } 22% { opacity: 1; }
+}
+.bw-spot-flicker { animation: bw-spot-flicker 0.9s steps(1) both; }
+@keyframes bw-spot-sweep {
+	0% { --sx: 0px; }
+	15% { --sx: -38vw; }
+	85% { --sx: 38vw; }
+	100% { --sx: 0px; }
+}
+.bw-spot-sweep { animation: bw-spot-sweep 4.6s ease-in-out both; }
+
 /* The vivarium's own loop is disabled in JS (Vivarium.tsx bails before
    requestAnimationFrame), so what is left here is the CSS decoration. */
 @media (prefers-reduced-motion: reduce) {

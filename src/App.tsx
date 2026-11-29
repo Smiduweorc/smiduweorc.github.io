@@ -114,9 +114,10 @@ function Plaque({ observed }: { observed: number }) {
 					Half Code, Half Insect Documentary.
 				</p>
 				<p className="max-w-[52ch] leading-relaxed text-theme-text">
-					Most of our projects only exist after being forced to implement
-					something multiple times and we just like to save time. (Also, we
-					do not focus on cybersecurity.)
+					Tools built from the code we got tired of writing twice, each named
+					after an animal that already does the job. The rule: if you have to
+					think about the tool, the tool isn't finished. (We do not focus on
+					cybersecurity.)
 				</p>
 			</div>
 		</div>

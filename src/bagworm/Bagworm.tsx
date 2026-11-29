@@ -7,6 +7,7 @@ import {
 	type ReactNode,
 } from "react";
 import { useCoarsePointer, usePrefersReducedMotion } from "../media";
+import { GateStage, Spotlight } from "./GateStage";
 
 // Ported from grml's lab. The behaviour is unchanged. The two-audience gate is gone:
 // this site has one audience (developers), so the cold open greets you and gets out of
@@ -60,25 +61,26 @@ export function bagwormQuip(anchor: HTMLElement | null, line: string) {
 const LINES = {
 	hi: "oh! hi!",
 	welcome:
-		"welcome to smiduweorc! we keep the whole collection alive in there. mind the glass.",
+		"the whole collection is alive in there. (no cybersecurity, promise.) mind the glass.",
 	enter: "go on then, have a poke around!",
 	impatient: "...still there?",
 	dizzy: "w-woah...",
 };
 
 const INTRO: ReactNode[] = [
+	"i'm a bagworm. i build my house out of whatever's lying around.",
 	<>
-		we are{" "}
+		so does{" "}
 		<span className="font-display text-xl font-semibold text-theme-accent">
 			Smiduweorc
 		</span>
-		!
+		. smith-work: tools made from the code we got tired of writing twice.
 	</>,
-	"we do Half Code, Half Insect Documentary.",
-	"most of our projects only exist after being forced to implement something multiple times, and we just like to save time. (also, we do not focus on cybersecurity.)",
+	"every one is named after an animal that already does its job. nature shipped it first. we just wrote it down.",
+	"the best tools are the ones you forget you're holding.",
 	LINES.welcome,
 ];
-const INTRO_BEAT_MS = [2600, 3000, 6000];
+const INTRO_BEAT_MS = [3400, 4200, 4800, 4200];
 
 // A phone's accelerometer is the closest thing touch has to a cursor: it is
 // continuous, and it says which way you are leaning. iOS 13+ only hands it
@@ -276,6 +278,8 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 	const [step, setStep] = useState<number | null>(null);
 	const [boing, setBoing] = useState(false);
 	const [fading, setFading] = useState(false);
+	const [lit, setLit] = useState(false);
+	const wormRef = useRef<HTMLDivElement>(null);
 	const answered = useRef(false);
 	const impatientTimer = useRef<number | null>(null);
 	const swayInterval = useRef<number | null>(null);
@@ -325,6 +329,7 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 		timers.later(() => {
 			setFrame("front");
 			setBoing(true);
+			setLit(true);
 		}, 1000);
 		timers.later(() => setBoing(false), 1650);
 		timers.later(() => {
@@ -344,15 +349,36 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 	useEffect(() => {
 		if (step === null || reduced) return;
 		setLine(INTRO[step]);
+		// What Baggie does while each line is up; GateStage does the rest.
+		const moves: [number, Frame | "boing"][] = [
+			[[0, "talk"], [500, "leanL"], [1100, "leanR"], [1700, "talk"]],
+			[[0, "front"], [200, "boing"], [400, "talk"]],
+			[[0, "leanL"], [1200, "front"], [2200, "leanR"], [3400, "talk"]],
+			[[0, "front"], [800, "leanR"], [2600, "talk"]],
+			[[0, "hi"], [900, "talk"]],
+		][step] as [number, Frame | "boing"][] ?? [];
+		const ids = moves.map(([at, m]) =>
+			window.setTimeout(() => {
+				if (answered.current) return;
+				if (m === "boing") {
+					setBoing(true);
+					window.setTimeout(() => setBoing(false), 600);
+				} else setFrame(m);
+			}, at),
+		);
+		const clear = () => ids.forEach(clearTimeout);
 		if (step === INTRO.length - 1) {
 			armImpatience();
-			return;
+			return clear;
 		}
 		const id = window.setTimeout(
 			() => setStep((s) => (s === null ? s : s + 1)),
 			INTRO_BEAT_MS[step] ?? 3000,
 		);
-		return () => clearTimeout(id);
+		return () => {
+			clear();
+			clearTimeout(id);
+		};
 	}, [step, reduced, armImpatience]);
 
 	const last = reduced || step === INTRO.length - 1;
@@ -406,8 +432,16 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 				(fading ? "pointer-events-none opacity-0" : "opacity-100")
 			}
 		>
-			<div className="flex w-full max-w-sm flex-col items-center">
-				<div className="mb-4 min-h-[7.5rem] w-full max-w-xs">
+			{!reduced && (
+				<Spotlight
+					anchor={wormRef}
+					lit={lit}
+					step={step}
+					open={stage === "react" || stage === "leave"}
+				/>
+			)}
+			<div ref={wormRef} className="flex w-full max-w-sm flex-col items-center">
+				<div className="relative z-20 mb-4 min-h-[7.5rem] w-full max-w-xs">
 					{line && (
 						<Bubble className="mx-auto text-center">
 							<span>{line}</span>
@@ -421,7 +455,8 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 						</Bubble>
 					)}
 				</div>
-				<div className={"w-32 " + (reduced ? "" : "bw-slide-in")}>
+				<div className={"relative w-32 " + (reduced ? "" : "bw-slide-in")}>
+					{!reduced && <GateStage step={step} packing={stage === "react" || stage === "leave"} />}
 					<WormImage
 						frame={frame}
 						boing={boing}
