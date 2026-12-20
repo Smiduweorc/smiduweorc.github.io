@@ -297,12 +297,12 @@ export const SPECIMENS: Specimen[] = [
 		tagline:
 			"A feedback board and release tracker for projects that ship in versions.",
 		description:
-			"A public board where anyone can post an idea or a bug and raise a hand for someone else's, with no signup form anywhere: accounts exist so that somebody can be the maintainer, and a visitor never needs one. An item is open, planned, shipped or declined, and that is the whole lifecycle. There is no \"in progress\", because nobody owes you a status update on a side project, and a declined item keeps its reason and stays on the board so the same request doesn't arrive four more times. The maintainer plans a version, opens its merge window, pulls items into it and ships the lot in one step; a planned release is allowed no date at all, because \"eventually\" is an honest answer and a fake date isn't. The maintainer also gets private task boards, as a list or a kanban with columns named whatever the work is called, that can be published and copied as templates. It ships as two Docker images for amd64 and arm64 with a compose file, and the same services are exposed over gRPC for release scripts. Underneath: Bun, Elysia, tRPC and Drizzle over Postgres, with a Vue front end.",
+			"A public board where anyone can post an idea or a bug and raise a hand for someone else's, with no signup form anywhere: accounts exist so that somebody can be the maintainer, and a visitor never needs one. An item is open, planned, shipped or declined, and that is the whole lifecycle. There is no \"in progress\", because nobody owes you a status update on a side project, and a declined item keeps its reason and stays on the board so the same request doesn't arrive four more times. The maintainer plans a version, opens its merge window, pulls items into it and ships the lot in one step; a planned release is allowed no date at all, because \"eventually\" is an honest answer and a fake date isn't. The maintainer also gets private task boards, as a list or a kanban with columns named whatever the work is called, that can be published and copied as templates. It ships as two Docker images for amd64 and arm64 with a compose file, and the same services are exposed over gRPC for release scripts. Underneath: Bun, Elysia, tRPC and Drizzle over Postgres, with a Vue front end. This project was also the first one we experimented using claude code to see if it can work as a medium for migrating from one platform to another for release automation",
 		taxonomy: {
 			order: "TypeScript on Bun, Vue front end",
 			habitat: "your own box, usually behind your own wireguard",
 			diet: "feature requests scattered across discord threads",
-			stage: "released",
+			stage: "archived",
 			described: "August 2026",
 		},
 		tags: [
@@ -319,7 +319,7 @@ export const SPECIMENS: Specimen[] = [
 			{ label: "Docs", href: `${GH}/termite/blob/master/docs/docs.md` },
 		],
 		note: "the tokens it hands out are checked by lacewing, top drawer.",
-		quip: "eats wood. this one eats the todo list instead.",
+		quip: "the colony has moved on. the wood is still standing, read-only.",
 	},
 	{
 		id: "aphid-template",
