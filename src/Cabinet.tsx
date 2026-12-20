@@ -407,7 +407,7 @@ function SpecSheet({
 	onOpen: (s: Specimen) => void;
 }) {
 	return (
-		<table className="w-full border-collapse text-left">
+		<table className="w-full max-w-full border-collapse text-left [overflow-wrap:anywhere]">
 			<thead className="hidden md:table-header-group">
 				<tr className="border-b-2 border-theme-text-primary text-sm text-theme-comment">
 					<th className="py-2 pr-6 font-normal">Name</th>
@@ -422,7 +422,7 @@ function SpecSheet({
 				{items.map((s) => (
 					<tr
 						key={s.id}
-						className="grid border-b border-theme-border py-4 md:table-row md:py-0"
+						className="grid grid-cols-1 border-b border-theme-border py-4 md:table-row md:py-0"
 					>
 						<td className="md:py-3 md:pr-6 md:align-top">
 							<SpecimenLink
@@ -453,7 +453,7 @@ function SpecSheet({
 							{s.taxonomy.stage}
 						</td>
 						<td className="text-sm md:py-3 md:align-top">
-							<span className="flex flex-wrap gap-x-3">
+							<span className="flex min-w-0 flex-wrap gap-x-3">
 								<NpmCount specimen={s} className="text-theme-comment" />
 								{s.links.map((l) => (
 									<a
