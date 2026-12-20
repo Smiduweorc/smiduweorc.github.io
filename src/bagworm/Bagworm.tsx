@@ -80,7 +80,7 @@ const INTRO: ReactNode[] = [
 	"the best tools are the ones you forget you're holding.",
 	LINES.welcome,
 ];
-const INTRO_BEAT_MS = [3400, 4200, 4800, 4200];
+const INTRO_BEAT_MS = [5000, 6200, 7200, 6200];
 
 // A phone's accelerometer is the closest thing touch has to a cursor: it is
 // continuous, and it says which way you are leaning. iOS 13+ only hands it
