@@ -3,6 +3,8 @@
 export type Theme = {
 	id: string
 	name: string
+	/** Dark ink on a light ground. */
+	light?: boolean
 	colors: {
 		bg: string
 		panel: string
@@ -33,6 +35,7 @@ export const themes: Theme[] = [
 	{
 		id: "daylight",
 		name: "Daylight Survey",
+		light: true,
 		colors: {
 			bg: "#f5f1e8",
 			panel: "#ebe4d5",
@@ -41,7 +44,7 @@ export const themes: Theme[] = [
 			textSecondary: "#5b5342",
 			text: "#3d372a",
 			textPrimary: "#241f14",
-			accent: "#a83a2c",
+			accent: "#a0362a",
 		},
 	},
 	{
@@ -51,8 +54,8 @@ export const themes: Theme[] = [
 			bg: "#151d17",
 			panel: "#1e2a20",
 			border: "#31432f",
-			comment: "#6f8168",
-			textSecondary: "#93a888",
+			comment: "#879a7f",
+			textSecondary: "#a0b495",
 			text: "#c2d3b5",
 			textPrimary: "#e4efd9",
 			accent: "#8fc35e",
@@ -61,15 +64,16 @@ export const themes: Theme[] = [
 	{
 		id: "mono-light",
 		name: "Monochrome Light",
+		light: true,
 		colors: {
 			bg: "#ffffff",
 			panel: "#f5f5f5",
 			border: "#e0e0e0",
-			comment: "#9e9e9e",
-			textSecondary: "#616161",
+			comment: "#696969",
+			textSecondary: "#595959",
 			text: "#424242",
 			textPrimary: "#212121",
-			accent: "#616161",
+			accent: "#525252",
 		},
 	},
 	{
@@ -79,11 +83,11 @@ export const themes: Theme[] = [
 			bg: "#0a0a0a",
 			panel: "#1a1a1a",
 			border: "#2a2a2a",
-			comment: "#4a4a4a",
-			textSecondary: "#8a8a8a",
+			comment: "#8f8f8f",
+			textSecondary: "#a3a3a3",
 			text: "#b8b8b8",
 			textPrimary: "#e8e8e8",
-			accent: "#8a8a8a",
+			accent: "#a0a0a0",
 		},
 	},
 ]
@@ -113,6 +117,7 @@ export function applyTheme(theme: Theme): void {
 	if (typeof document === "undefined") return
 
 	const root = document.documentElement
+	root.toggleAttribute("data-light", theme.light === true)
 	root.style.setProperty("--color-theme-bg", theme.colors.bg)
 	root.style.setProperty("--color-theme-panel", theme.colors.panel)
 	root.style.setProperty("--color-theme-border", theme.colors.border)

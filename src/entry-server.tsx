@@ -3,7 +3,7 @@
 
 import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
-import App from "./App";
+import { Page } from "./Page";
 import { allPages, headTags } from "./seo";
 
 export { repoNames, sitemap } from "./seo";
@@ -17,7 +17,7 @@ export const renderPages = (): RenderedPage[] =>
 		head: headTags(meta),
 		body: renderToString(
 			<StrictMode>
-				<App path={meta.path} />
+				<Page path={meta.path} />
 			</StrictMode>,
 		),
 	}));

@@ -3,6 +3,7 @@
 
 import { specimenPath } from "./route";
 import { SPECIMENS, type Kind, type Specimen } from "./specimens";
+import { SIMPLE_PATH } from "./view";
 
 export const SITE = "https://smiduweorc.github.io";
 const ORG_NAME = "Smiduweorc";
@@ -39,7 +40,7 @@ function homeMeta(): PageMeta {
 		path: "/",
 		title: "Smiduweorc | Half code, Half Insect Documentary.",
 		description:
-			"Smiduweorc: half code, half insect documentary. Lacewing (a strict JWT library for TypeScript), Cephalote, Bagworm and more, each named after an insect.",
+			"Smiduweorc: half code, half insect documentary. Lacewing (a strict JWT library for TypeScript), Cephalote, Bagworm and more, most of them named after an animal that does something similar.",
 		jsonLd: [
 			{ "@context": "https://schema.org", ...ORGANIZATION },
 			{
@@ -53,13 +54,20 @@ function homeMeta(): PageMeta {
 	};
 }
 
+const simpleMeta = (): PageMeta => ({
+	path: SIMPLE_PATH,
+	title: `Every project in one list | ${ORG_NAME}`,
+	description: `The ${SPECIMENS.length} projects of ${ORG_NAME}, free tools for programmers, each in one plain line.`,
+	jsonLd: [],
+});
+
 function specimenMeta(s: Specimen): PageMeta {
 	const path = specimenPath(s);
 	const repo = s.links.find((l) => l.label === "GitHub")?.href;
 	return {
 		path,
 		title: `${s.name}: ${s.tagline.replace(/\.$/, "")} | ${ORG_NAME}`,
-		description: `${s.name} is a ${KIND_NOUN[s.kind]} from ${ORG_NAME}. ${s.tagline} Tags: ${s.tags.join(", ")}.`,
+		description: `${s.name} is a ${KIND_NOUN[s.kind]} from ${ORG_NAME}. ${s.plain} ${s.tagline} Tags: ${s.tags.join(", ")}.`,
 		jsonLd: [
 			{
 				"@context": "https://schema.org",
@@ -88,6 +96,7 @@ export const pageMeta = (s: Specimen | null): PageMeta =>
 
 export const allPages = (): PageMeta[] => [
 	homeMeta(),
+	simpleMeta(),
 	...SPECIMENS.map(specimenMeta),
 ];
 

@@ -1,6 +1,6 @@
 // The vivarium: a glass tank with the flagship projects living in it.
 // Side-on drawings can only be mirrored, never turned round: turned far, one reads as an
-// insect on its back. So those walk the floor. Antlion, Darter and Termite are drawn from
+// insect on its back. So those walk the floor. Antlion, Darter and Monarch are drawn from
 // above, so they climb the glass. Firefly flies.
 //
 // Speeds come from the animals, and they move in bursts: a tank of things gliding at a
@@ -17,8 +17,8 @@ import {
 	useState,
 } from "react";
 import {
+	FACES_LEFT,
 	Plate,
-	artworkHangs,
 	artworkRatio,
 	type ArtworkKey,
 } from "./artwork";
@@ -26,20 +26,24 @@ import {
 	BRIDGE_BAND,
 	BRIDGES,
 	Boll,
+	Boughs,
 	CaveInside,
 	CaveRock,
 	GROUND_BAND_TALL,
 	LADDER_DEPTH,
 	LADDERS,
+	PERCHES,
 	Scenery,
 } from "./Scenery";
-import { usePrefersReducedMotion } from "../media";
+import { useDialog } from "../dialog";
+import { useCoarsePointer, usePrefersReducedMotion } from "../media";
 import { SpecimenLink } from "../SpecimenLink";
-import { tankSpecimens, type Specimen } from "../specimens";
+import { atLevel, type Specimen } from "../specimens";
+import { SIMPLE_PATH, rememberView } from "../view";
 
 // Square root, not a straight line: a straight line leaves the aphid as a dot.
-const PX_PER_SQRT_MM = 16;
-const MIN_PX = 30; // below this the linework stops reading as legs
+const PX_PER_SQRT_MM = 19;
+const MIN_PX = 36; // below this the linework stops reading as legs
 // The smallest the animals get, on the narrowest tanks.
 const MIN_SIZE = 0.68;
 // Speed scales with size, but a phone-width tank of half-speed animals
@@ -50,8 +54,14 @@ const NARROW_W = 700;
 const NARROW_REST = 0.5;
 // How long a finger on the glass scares them, as a hover would.
 const TOUCH_SCARE_MS = 900;
-// How long a name shown by a tap stays up.
-const LABEL_MS = 4000;
+// What a visitor is when they knock at Cephalote's door. Each is turned away
+// once, and the knock after it is let in.
+const KNOCKS = ["MD5", "SHA-1", "DES", "RC4", "1024-bit RSA"];
+const KNOCK_MS = 2500;
+/** Let in, and the door stays open this long whoever is near it. */
+const WELCOME_MS = 6000;
+const TWIG_SAID = "That one is a twig. Try another.";
+const TWIG_SAID_MS = 5000;
 const FLEE_RADIUS = 130; // px: pointer closer than this and it bolts
 // Panic multiplies cruising speed by up to this. A slow walker is still
 // slow at three times its pace; startled insects sprint.
@@ -128,9 +138,13 @@ const GOAL_REACH = 14; // px: close enough to have arrived
 const CRUMB_GRAVITY = 900; // px/s^2
 const EAT_MS = 1600; // standing over a crumb, eating it
 const CRUMB_GONE_MS = 450; // matches the shrink on .vivarium-crumb
-const STAND_MS = 1200; // how long a twig or a guard holds after the scare
-const SWAY_RATE = 2.4; // radians per second
-const SWAY_DEG = 4;
+const STAND_MS = 1200; // how long a guard holds after the scare
+// Every so often the stick insect rocks, the way a twig would in a breeze
+// that nothing else has noticed.
+const SWAY_RATE = 4; // radians per second
+const SWAY_DEG = 2.5;
+const SWAY_EVERY_MS = 7000;
+const SWAY_FOR_MS = (2 * 2 * Math.PI * 1000) / SWAY_RATE; // two full rocks
 const SHED_SCARE = 0.3; // how hard a start it takes to leave a skin behind
 const SKIN_LASTS_MS = 15_000;
 const SKIN_FADE_MS = 2000;
@@ -147,15 +161,16 @@ const NEST_H = 1.05; // of its height
 // The door is dug at one depth on the floor, and the guard always backs into
 // it there, so it never plugs it from above or below the doorway.
 const NEST_DEPTH = 0.45;
-// Side-on drawings are taken to face right. These have their head on the
-// left, so they are mirrored to walk head first.
-const DRAWN_FACING_LEFT = new Set(["cephalote"]);
 // A trip that has not arrived by now is given up: something kept the animal
 // from getting there (on a crowded phone-width floor, usually the others).
 const GOAL_GIVE_UP_MS = 12_000;
 const DRAG_START_PX = 6; // less than this is a click with a shaky hand
 
-type Mode = "walk" | "climb" | "fly" | "roll";
+// What is hovered when it is not an animal.
+const TWIG = "twig";
+const DOOR = "door";
+
+type Mode = "walk" | "climb" | "fly" | "roll" | "perch";
 
 type Habit = {
 	mode: Mode;
@@ -169,11 +184,9 @@ type Habit = {
 	/** Moves like a caterpillar: bunch up, stretch out, and only gain
 	 *  ground on the stretch, instead of bouncing along on legs. */
 	inch?: boolean;
-	/** What it does instead of running when something comes close. A stick
-	 *  insect holds still and sways, like the twig it is passing for. A
-	 *  turtle ant turns its head to whatever is coming and stays put, the way
-	 *  it plugs the nest door. */
-	stand?: "twig" | "guard";
+	/** Stands its ground when something comes close: a turtle ant runs home
+	 *  and plugs the nest door with its head. */
+	stand?: "guard";
 	/** Leaves its old skin where it stood when it bolts, as a damselfly
 	 *  leaves one on the reed. */
 	sheds?: boolean;
@@ -185,16 +198,11 @@ type Habit = {
 const HABITS: Record<string, Habit> = {
 	"aphid-template": { mode: "walk", mm: 2.5, pace: 6, burst: [1, 3], rest: [2, 6] },
 	mycocepurus: { mode: "walk", mm: 2.5, pace: 22, burst: [0.6, 2], rest: [0.3, 1.2], clones: true },
-	cephalote: { mode: "walk", mm: 5, pace: 20, burst: [0.6, 2], rest: [0.4, 1.5], stand: "guard" },
-	// Polyrhachis: a mid-sized ant, quick and twitchy.
-	"fishhook-ant": { mode: "walk", mm: 8, pace: 18, burst: [0.6, 2], rest: [0.5, 1.5] },
-	// Nicrophorus: a heavy, slow digger that stays put once it has something.
-	"burying-beetle": { mode: "walk", mm: 22, pace: 9, burst: [1, 3], rest: [2, 5] },
-	"leafcutter-ant": { mode: "walk", mm: 9, pace: 26, burst: [1, 3], rest: [0.3, 1] },
-	repletes: { mode: "walk", mm: 10, pace: 5, burst: [0.8, 2], rest: [3, 8] },
-	termite: { mode: "climb", mm: 6, pace: 12, burst: [1, 3], rest: [0.6, 2] },
-	"rove-beetle": { mode: "walk", mm: 14, pace: 34, burst: [0.5, 1.5], rest: [0.5, 2] },
-	lacewing: { mode: "walk", mm: 15, pace: 10, burst: [1, 2.5], rest: [1.5, 4] },
+	// Drawn larger than life, so its door is big enough to knock on.
+	cephalote: { mode: "walk", mm: 14, pace: 20, burst: [0.6, 2], rest: [0.4, 1.5], stand: "guard" },
+	// Wings folded, but in the thinnest line here: at body length it vanishes,
+	// so it is sized by its wingspan.
+	lacewing: { mode: "walk", mm: 28, pace: 10, burst: [1, 2.5], rest: [1.5, 4] },
 	firefly: { mode: "fly", mm: 15, pace: 22, burst: [3, 7], rest: [0, 0] },
 	"dung-beetle-template": { mode: "roll", mm: 6, pace: 18, burst: [2, 5], rest: [0.5, 1.5] },
 	// The larva in its case, not the moth, and a small one: drawn on its spring
@@ -206,8 +214,10 @@ const HABITS: Record<string, Habit> = {
 	bollworm: { mode: "walk", mm: 18, pace: 5, burst: [3, 7], rest: [1, 3], inch: true },
 	argia: { mode: "walk", mm: 35, pace: 8, burst: [0.6, 1.5], rest: [3, 7], sheds: true },
 	darter: { mode: "climb", mm: 55, pace: 14, burst: [0.6, 1.6], rest: [2, 6] },
+	monarch: { mode: "climb", mm: 60, pace: 16, burst: [0.8, 2.4], rest: [1.5, 5] },
 	antlion: { mode: "climb", mm: 70, pace: 8, burst: [0.8, 2], rest: [2, 6] },
-	phasmid: { mode: "walk", mm: 90, pace: 3, burst: [2, 5], rest: [3, 9], stand: "twig" },
+	// Sized by the twig whose place it takes.
+	phasmid: { mode: "perch", mm: 90, pace: 0, burst: [0, 0], rest: [0, 0] },
 };
 const DEFAULT_HABIT: Habit = { mode: "walk", mm: 10, pace: 10, burst: [1, 3], rest: [1, 3] };
 
@@ -218,7 +228,6 @@ type Critter = {
 	habit: Habit;
 	width: number; // px at scale 1
 	height: number;
-	flip: 1 | -1; // -1 for a drawing that has to be turned the right way up
 	depth: number; // 0 = at the glass, 1 = at the back wall; walkers move it
 	x: number; // px. Walkers: feet centre. Others: body centre.
 	y: number;
@@ -229,10 +238,10 @@ type Critter = {
 	restUntil: number;
 	flee: number; // 0..1
 	gait: number; // radians, advances with distance walked
-	/** Somewhere it has been sent: to a crumb, or to the glass by name. */
+	/** Somewhere it has been sent: to a crumb, or home to its door. */
 	goal: Goal | null;
-	stillUntil: number; // a twig or a guard holding its ground
-	sway: number; // radians, and only while a twig is holding still
+	stillUntil: number; // a guard holding its ground
+	sway: number; // radians, for one on a perch
 	/** A copy that has not come out yet. */
 	hidden: boolean;
 	/** Which level a walker is on: 0 the ground, then the bridges. */
@@ -272,9 +281,10 @@ type Crumb = {
 	el: HTMLElement | null;
 };
 
-// The dung beetle has a ball to roll and does not stop for anything else.
-const FEEDERS = tankSpecimens().filter(
-	(s) => s.crumb && HABITS[s.id]?.mode !== "roll",
+// The dung beetle has a ball to roll and does not stop for anything else, and
+// the stick insect will not be seen moving.
+const FEEDERS = atLevel("tank").filter(
+	(s) => s.crumb && !["roll", "perch"].includes(HABITS[s.id]?.mode),
 );
 const TRAY_SLOTS = 3;
 
@@ -325,23 +335,17 @@ const TANK_DEPTH: Record<string, number> = {
 	// the floor behind it, one line each.
 	"dung-beetle-template": 0.06,
 	argia: 0.34,
-	"fishhook-ant": 0.37,
-	"leafcutter-ant": 0.4,
 	lacewing: 0.46,
 	"aphid-template": 0.52,
 	bagworm: 0.58,
 	bollworm: 0.64,
 	cephalote: 0.7,
 	mycocepurus: 0.76,
-	"rove-beetle": 0.82,
-	"burying-beetle": 0.85,
-	repletes: 0.88,
-	phasmid: 0.93,
 	// Climbers and the flyer: how far back they are drawn, nothing more.
 	antlion: 0.5,
 	darter: 0.45,
+	monarch: 0.35,
 	firefly: 0.3,
-	termite: 0.4,
 };
 
 /** A new heading for the next burst. Walkers keep mostly to crossing the
@@ -359,10 +363,8 @@ function pickHeading(c: Critter): number {
 
 export function Vivarium({
 	onOpen,
-	spotlight,
 }: {
 	onOpen: (s: Specimen) => void;
-	spotlight: string | null;
 }) {
 	const reduced = usePrefersReducedMotion();
 	const tankRef = useRef<HTMLDivElement>(null);
@@ -387,7 +389,7 @@ export function Vivarium({
 		braveUntil: 0,
 	});
 	const crumbsRef = useRef<Crumb[]>([]);
-	const nestRef = useRef<HTMLDivElement>(null);
+	const nestRef = useRef<HTMLButtonElement>(null);
 	const crumbIdRef = useRef(0);
 	const skinRef = useRef<HTMLDivElement>(null);
 	// When the shed skin starts to fade, and when another may be left.
@@ -397,39 +399,21 @@ export function Vivarium({
 	const caveRockRef = useRef<HTMLDivElement>(null);
 
 	const [hovered, setHovered] = useState<string | null>(null);
-	// Whether the last press on an animal was a finger, and when a label a
-	// tap brought up is taken down again.
-	const touchedRef = useRef(false);
-	const labelTimerRef = useRef(0);
-	const labelledRef = useRef(false);
-	// The notes on the glass are for a first look. The first time anyone
-	// does anything with the tank they fade, and that browser never sees
-	// them again. Off in the prerendered HTML, which cannot know.
-	const [notes, setNotes] = useState<"on" | "fading" | "off">("off");
-	const notesRef = useRef(notes);
-	useLayoutEffect(() => {
-		if (notesSeen()) return;
-		notesRef.current = "on";
-		setNotes("on");
-	}, []);
-	const dismissNotes = useCallback(() => {
-		if (notesRef.current !== "on") return;
-		notesRef.current = "fading";
-		markNotesSeen();
-		setNotes("fading");
-		window.setTimeout(() => setNotes("off"), 700);
-	}, []);
-	// The loop reads the spotlight every frame, so it lives in a ref rather
-	// than restarting the loop each time the pointer moves between photos.
-	const spotlightRef = useRef(spotlight);
-	useEffect(() => {
-		spotlightRef.current = spotlight;
-	}, [spotlight]);
+	const coarse = useCoarsePointer();
 	const [dark, setDark] = useState(false);
 	// Someone tried to catch Argia's old skin.
 	const [fooled, setFooled] = useState(false);
+	const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set());
+	/** The perch the stick insect is on, in place of its twig. */
+	const [hiding, setHiding] = useState(1);
+	const hidingRef = useRef(hiding);
+	const knocksRef = useRef(0);
+	const knockUntilRef = useRef(0);
+	const welcomeUntilRef = useRef(0);
 	// What just happened in the tank, in words, under the glass.
 	const [said, setSaid] = useState("");
+	const twigTimerRef = useRef<number | undefined>(undefined);
+	useEffect(() => () => window.clearTimeout(twigTimerRef.current), []);
 	// Which crumbs are on offer, as indexes into FEEDERS, and the next one
 	// along. In order rather than shuffled, so the prerendered tray matches.
 	const [tray, setTray] = useState(() => ({
@@ -447,7 +431,7 @@ export function Vivarium({
 	const [placed, setPlaced] = useState(false);
 
 	if (crittersRef.current.length === 0) {
-		crittersRef.current = tankSpecimens().map<Critter>((s, i) => {
+		crittersRef.current = atLevel("tank").map<Critter>((s, i) => {
 			const habit = HABITS[s.id] ?? DEFAULT_HABIT;
 			const ratio = artworkRatio(s.art);
 			const long = Math.max(MIN_PX, PX_PER_SQRT_MM * Math.sqrt(habit.mm));
@@ -470,7 +454,6 @@ export function Vivarium({
 				habit,
 				width,
 				height,
-				flip: artworkHangs(s.art) ? -1 : 1,
 				depth:
 					habit.mode === "walk"
 						? clamp(TANK_DEPTH[s.id] ?? 0.5, BEETLE_LANE, BACK_WALL)
@@ -555,9 +538,17 @@ export function Vivarium({
 		// One transform for scale, flip, bounce and tilt, so the browser composites once.
 		const scale = (1 - c.depth * 0.32) * size;
 		const bounce = Math.abs(Math.sin(c.gait)) * BOUNCE_PX;
-		const rock = c.sway
-			? Math.sin(c.sway) * SWAY_DEG
-			: Math.sin(c.gait * 0.5) * ROCK_DEG;
+		const rock = Math.sin(c.gait * 0.5) * ROCK_DEG;
+
+		if (c.habit.mode === "perch") {
+			c.el.style.width = `${c.width}px`;
+			c.el.style.height = `${c.height}px`;
+			c.el.style.transform =
+				`translate3d(${c.x - c.width / 2}px, ${c.y - c.height}px, 0) ` +
+				`rotate(${(c.heading * 180) / Math.PI + Math.sin(c.sway) * SWAY_DEG}deg)`;
+			c.el.style.zIndex = "1";
+			return;
+		}
 
 		if (c.habit.mode === "climb") {
 			// Drawn head-up, so a heading of straight up is no rotation.
@@ -571,9 +562,10 @@ export function Vivarium({
 
 		if (c.habit.mode === "fly") {
 			const bank = Math.sin(c.heading) * BANK_DEG * c.dir;
+			const face = FACES_LEFT.has(c.specimen.id) ? -c.dir : c.dir;
 			c.el.style.transform =
 				`translate3d(${c.x - c.width / 2}px, ${c.y - c.height / 2 - bounce}px, 0) ` +
-				`rotate(${bank}deg) scale(${scale * c.dir}, ${scale})`;
+				`rotate(${bank}deg) scale(${scale * face}, ${scale})`;
 			c.el.style.zIndex = "500";
 			return;
 		}
@@ -584,13 +576,11 @@ export function Vivarium({
 			// one side (left going up, right going down), so it is moved back
 			// by half its height to sit over the ladder.
 			const up = floorY(LADDER_DEPTH, c.climb.to) < c.y;
-			const native = DRAWN_FACING_LEFT.has(c.specimen.id) ? -1 : 1;
-			const stand = c.flip === -1 ? ` translateY(${c.height}px)` : "";
+			const native = FACES_LEFT.has(c.specimen.id) ? -1 : 1;
 			c.el.style.transformOrigin = "center bottom";
 			c.el.style.transform =
 				`translate3d(${c.x - c.width / 2 + ((up ? 1 : -1) * c.height * scale) / 2}px, ${c.y - c.height}px, 0) ` +
-				`rotate(${up ? -90 : 90}deg) scale(${scale * native}, ${scale * c.flip})` +
-				stand;
+				`rotate(${up ? -90 : 90}deg) scale(${scale * native}, ${scale})`;
 			c.el.style.zIndex = String(10 + Math.round(c.y));
 			return;
 		}
@@ -625,16 +615,11 @@ export function Vivarium({
 			return;
 		}
 
-		// Mirror a hanging drawing vertically to stand it up. The origin is the bottom edge, so
-		// the box first moves down by its own height, or it reflects through the floor.
-		// A horizontal flip still composes with it: two mirrors, not a rotation.
-		const stand = c.flip === -1 ? ` translateY(${c.height}px)` : "";
-		const face = DRAWN_FACING_LEFT.has(c.specimen.id) ? -c.dir : c.dir;
+		const face = FACES_LEFT.has(c.specimen.id) ? -c.dir : c.dir;
 		c.el.style.transform =
 			`translate3d(${c.x - c.width / 2}px, ${c.y - c.height - bounce}px, 0) ` +
-			`rotate(${rock * c.flip * face}deg) ` +
-			`scale(${scale * face}, ${scale * c.flip})` +
-			stand;
+			`rotate(${rock * face}deg) ` +
+			`scale(${scale * face}, ${scale})`;
 		c.el.style.zIndex = String(10 + Math.round(c.y));
 	}, [floorY]);
 
@@ -655,6 +640,24 @@ export function Vivarium({
 		},
 		[caveMouthX],
 	);
+
+	/** Stand it where its twig would be, on the bough's own slope. */
+	const perchOn = useCallback((c: Critter, tank: HTMLElement, box: DOMRect) => {
+		const spots = [...tank.querySelectorAll<HTMLElement>("[data-perch]")].filter(
+			(p) => p.offsetWidth > 0,
+		);
+		const spot = spots.find((p) => Number(p.dataset.perch) === hidingRef.current) ?? spots[0];
+		if (!spot) return;
+		// A phone has fewer boughs, and the place it was in may not be there.
+		hidingRef.current = Number(spot.dataset.perch);
+		setHiding(hidingRef.current);
+		const r = spot.getBoundingClientRect();
+		c.width = r.width;
+		c.height = r.width / artworkRatio(c.art);
+		c.x = r.left - box.left + r.width / 2;
+		c.y = r.bottom - box.top;
+		c.heading = (Number(spot.dataset.turn) * Math.PI) / 180;
+	}, []);
 
 	const layout = useCallback(
 		(reseed: boolean) => {
@@ -685,6 +688,10 @@ export function Vivarium({
 			// The copies come last and start hidden, so they take no place.
 			const out = list.filter((c) => !c.hidden).length;
 			list.forEach((c, i) => {
+				if (c.habit.mode === "perch") {
+					perchOn(c, el, r);
+					return;
+				}
 				const pad = WALL_PAD + (c.width * size) / 2;
 				const span = levels[c.level] ?? levels[0];
 				if (reseed && !c.hidden) {
@@ -728,7 +735,7 @@ export function Vivarium({
 			list.forEach(draw);
 			drawBoll();
 		},
-		[draw, drawBoll, floorY, caveMouthX, startTrip],
+		[draw, drawBoll, floorY, caveMouthX, startTrip, perchOn],
 	);
 
 	useLayoutEffect(() => {
@@ -771,7 +778,7 @@ export function Vivarium({
 
 	const ate = useCallback((c: Critter, label: string, copied: boolean) => {
 		setSaid(
-			`${c.specimen.name} ate "${label}". Its diet: ${c.specimen.taxonomy.diet}.` +
+			`${c.specimen.name} ate "${label}". ${c.specimen.fed ?? ""}` +
 				(copied ? " Now there is another one of it." : ""),
 		);
 	}, []);
@@ -808,7 +815,6 @@ export function Vivarium({
 		const eater = crittersRef.current.find((c) => c.key === specimen?.id);
 		if (!specimen?.crumb || !eater) return;
 		if (crumbsRef.current.length >= MAX_CRUMBS) return;
-		dismissNotes();
 		setTray(({ slots, next }) => {
 			// The next one along that is neither on offer nor already in the tank.
 			let i = next;
@@ -851,6 +857,7 @@ export function Vivarium({
 			el: null,
 		});
 		setCrumbCount(crumbsRef.current.length);
+		setSaid(`${specimen.name} smells "${specimen.crumb}" and is on its way.`);
 	};
 
 	/** Leave a still copy of the animal where it stands. */
@@ -874,7 +881,13 @@ export function Vivarium({
 	}, [layout]);
 
 	useEffect(() => {
-		if (reduced) return;
+		if (reduced) {
+			// Nobody is coming for what was already dropped in.
+			crumbsRef.current = [];
+			setCrumbCount(0);
+			for (const c of crittersRef.current) c.goal = null;
+			return;
+		}
 		let raf = 0;
 		let last = performance.now();
 
@@ -916,6 +929,12 @@ export function Vivarium({
 			for (const c of list) {
 				if (c.hidden) continue;
 				const { mode } = c.habit;
+				if (mode === "perch") {
+					const t = now % SWAY_EVERY_MS;
+					c.sway = t < SWAY_FOR_MS ? (t / 1000) * SWAY_RATE : 0;
+					draw(c);
+					continue;
+				}
 				const scale = (1 - c.depth * 0.32) * size;
 				const padX = WALL_PAD + (c.width * scale) / 2;
 				const padY = WALL_PAD + (c.height * scale) / 2;
@@ -932,9 +951,9 @@ export function Vivarium({
 						dy = bodyY - pointer.y;
 						scare = Math.max(0, 1 - Math.hypot(dx, dy) / FLEE_RADIUS);
 					}
-					if (c.habit.stand === "twig") {
-						if (scare > 0) c.stillUntil = now + STAND_MS;
-					} else if (c.habit.stand === "guard") {
+					if (c.habit.stand === "guard" && now < knockUntilRef.current) scare = 1;
+					if (c.habit.stand === "guard" && now < welcomeUntilRef.current) scare = 0;
+					if (c.habit.stand === "guard") {
 						// A turtle ant runs home, backs in, and plugs the door
 						// from the inside with its head, facing out, until it is
 						// quiet. Backed in, its body is past the tank's left
@@ -961,7 +980,7 @@ export function Vivarium({
 								until: now + GOAL_GIVE_UP_MS,
 								onArrive: (t) => {
 									plug(t);
-									setSaid(`${c.specimen.name} has plugged the nest door with its head.`);
+									if (now >= knockUntilRef.current) setSaid(`${c.specimen.name} has plugged the nest door with its head.`);
 								},
 								onGiveUp: () => {},
 							};
@@ -1007,21 +1026,9 @@ export function Vivarium({
 					}
 				}
 
-				// Being looked at on the page: hold still and calm down, so it
-				// can be found.
-				if (c.key === spotlightRef.current) {
-					c.flee = 0;
-					c.restUntil = Math.max(c.restUntil, now + 250);
-				}
-
 				const scared = c.flee > 0.05;
 				const standing = now < c.stillUntil;
-				if (standing) {
-					c.restUntil = Math.max(c.restUntil, c.stillUntil);
-					if (c.habit.stand === "twig") c.sway += dt * SWAY_RATE;
-				} else {
-					c.sway = 0;
-				}
+				if (standing) c.restUntil = Math.max(c.restUntil, c.stillUntil);
 
 				// Sent somewhere: no rests on the way, and a scare or a stand
 				// only interrupts the trip.
@@ -1189,7 +1196,9 @@ export function Vivarium({
 						c.target = c.heading + rand(-0.9, 0.9);
 					}
 				} else {
-					roll(c, travelled, now);
+					// Held still for the keyboard, or it would take the focus
+					// into the cave and lose it there.
+					if (!c.el?.matches(":focus-visible")) roll(c, travelled, now);
 				}
 				draw(c);
 			}
@@ -1198,10 +1207,10 @@ export function Vivarium({
 			// everything has moved, so each pair sees the same gap.
 			for (let i = 0; i < list.length; i++) {
 				const a = list[i];
-				if (a.hidden) continue;
+				if (a.hidden || a.habit.mode === "perch") continue;
 				for (let j = i + 1; j < list.length; j++) {
 					const b = list[j];
-					if (b.hidden) continue;
+					if (b.hidden || b.habit.mode === "perch") continue;
 					if ((a.habit.mode === "fly") !== (b.habit.mode === "fly")) continue;
 					// Different levels, or one of them on a ladder: not in the way.
 					if (a.climb || b.climb) continue;
@@ -1315,13 +1324,20 @@ export function Vivarium({
 			c.y = floorY(c.depth);
 		};
 
-		raf = requestAnimationFrame(step);
-		return () => cancelAnimationFrame(raf);
+		// Nobody walks while nobody is looking.
+		const watch = new IntersectionObserver(([entry]) => {
+			cancelAnimationFrame(raf);
+			if (entry.isIntersecting) raf = requestAnimationFrame(step);
+		});
+		if (tankRef.current) watch.observe(tankRef.current);
+		return () => {
+			watch.disconnect();
+			cancelAnimationFrame(raf);
+		};
 	}, [reduced, draw, drawBoll, drawCrumb, callToCrumb, shed, floorY, caveMouthX, startTrip]);
 
 	const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
 		if (e.pointerType === "touch") return; // a finger is a tap, not a hover
-		dismissNotes();
 		const r = e.currentTarget.getBoundingClientRect();
 		pointerRef.current = { x: e.clientX - r.left, y: e.clientY - r.top };
 	};
@@ -1329,10 +1345,8 @@ export function Vivarium({
 	// it for a moment instead.
 	const touchTimerRef = useRef(0);
 	const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-		dismissNotes();
 		if (e.pointerType !== "touch") return;
-		// A tap on an animal is asking its name; scaring it off would leave
-		// nothing there for the second tap.
+		// A tap on an animal opens its card; it should not bolt from it.
 		if ((e.target as Element).closest(".vivarium-critter")) return;
 		const r = e.currentTarget.getBoundingClientRect();
 		const at = { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -1348,10 +1362,36 @@ export function Vivarium({
 		pointerRef.current = null;
 	};
 
+	const knock = () => {
+		const nth = knocksRef.current++;
+		if (nth % 2 === 1) {
+			knockUntilRef.current = 0;
+			welcomeUntilRef.current = performance.now() + WELCOME_MS;
+			setSaid("You knock as SHA-256, which is still safe. Cephalote lets you in.");
+			const guard = crittersRef.current.find((c) => c.habit.stand === "guard");
+			if (!guard) return;
+			// It may be on its way to plug the door from the knock before.
+			guard.goal = null;
+			guard.stillUntil = 0;
+			onOpen(guard.specimen);
+			return;
+		}
+		const as = KNOCKS[(nth / 2) % KNOCKS.length];
+		if (reduced) {
+			setSaid(`You knock as ${as}, a lock that is easy to break. Cephalote does not let you in.`);
+			return;
+		}
+		knockUntilRef.current = performance.now() + KNOCK_MS;
+		setSaid(`You knock as ${as}, a lock that is easy to break. Cephalote plugs the door with its head.`);
+	};
+
 	const tapTheGlass = () => {
-		dismissNotes();
 		scatterUntilRef.current = performance.now() + SCATTER_MS;
 		pointerRef.current = null;
+		// Nobody can follow one twig in all that, so it changes places.
+		hidingRef.current = (hidingRef.current + 1 + Math.floor(Math.random() * (PERCHES - 1))) % PERCHES;
+		setPicked(new Set());
+		layout(false);
 		if (reduced) return;
 		setShaking(true);
 		window.setTimeout(() => setShaking(false), 420);
@@ -1362,6 +1402,82 @@ export function Vivarium({
 
 	return (
 		<div className="relative">
+			<div className="relative z-10 flex flex-wrap items-center gap-x-6 gap-y-3 bg-theme-bg px-[max(2vw,1rem)] pb-2 pt-4 sm:pr-56">
+				{/* On touch, the first row is shared with the settings on its left. */}
+				<p className="flex min-h-11 w-full flex-wrap items-center gap-x-4 text-theme-text pointer-coarse:pl-14 max-sm:pr-28">
+					<span aria-hidden="true" className="font-display text-xl font-bold text-theme-text-primary">Smiduweorc</span>
+					<span className="max-sm:hidden">tools for programmers, most of them named after an animal</span>
+					<a
+						href={SIMPLE_PATH}
+						onClick={() => rememberView("simple")}
+						className="inline-flex min-h-11 items-center underline decoration-theme-comment underline-offset-4 hover:text-theme-accent max-sm:hidden"
+					>
+						just show me the list
+					</a>
+				</p>
+				<p className="w-full text-theme-text sm:hidden">
+					Tools for programmers, most of them named after an animal.{" "}
+					<a href={SIMPLE_PATH} onClick={() => rememberView("simple")} className="underline decoration-theme-comment underline-offset-4">
+						Just show me the list
+					</a>
+				</p>
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+					<span className="text-theme-text">Drop food in:</span>
+					{tray.slots.map((n, slot) => (
+						<CrumbScrap
+							// Keyed by slot, so the next crumb arrives under the
+							// same focus and Enter can be pressed again.
+							key={slot}
+							label={FEEDERS[n].crumb ?? ""}
+							full={crumbCount >= MAX_CRUMBS}
+							onDrop={(at) => {
+								if (!at) return dropCrumb(slot);
+								const r = tankRef.current?.getBoundingClientRect();
+								// Let go outside the tank: it goes back in the tray.
+								if (!r || at.x < r.left || at.x > r.right || at.y < r.top || at.y > r.bottom) return;
+								dropCrumb(slot, { x: at.x - r.left, y: at.y - r.top });
+							}}
+						/>
+					))}
+					{crumbCount >= MAX_CRUMBS && (
+						<span className="font-hand text-sm text-theme-text">
+							that's plenty. let them eat.
+						</span>
+					)}
+				</div>
+				<div className="flex flex-wrap gap-2">
+					<button
+						type="button"
+						onClick={() => setDark((v) => !v)}
+						aria-pressed={dark}
+						className={
+							"quiet-button " +
+							(dark ? "border-theme-text-primary bg-theme-text-primary text-theme-bg" : "")
+						}
+					>
+						{dark ? "Lights on" : "Lights out"}
+					</button>
+					<button
+						type="button"
+						onClick={tapTheGlass}
+						className="quiet-button"
+					>
+						Tap the glass
+					</button>
+				</div>
+			</div>
+			{/* It stays in the window with the tank, which on a phone is lower
+			    down than the controls are. */}
+			<p aria-live="polite" className="sticky top-0 z-10 bg-theme-bg px-[max(2vw,1rem)] pb-3 pt-1 text-theme-text">
+				{said ||
+					(reduced
+						? `Movement is switched off, so the animals are resting. ${coarse ? "Tap" : "Click"} one to meet it.`
+						: `${coarse ? "Tap" : "Click"} an animal to add it to your field guide. One of the twigs is a stick insect.`)}
+				<noscript>
+					The animals need JavaScript to walk about. The whole collection is
+					further down the page.
+				</noscript>
+			</p>
 			<div
 				ref={tankRef}
 				onPointerMove={onPointerMove}
@@ -1369,24 +1485,44 @@ export function Vivarium({
 				onPointerDown={onPointerDown}
 				data-placed={placed || undefined}
 				data-lights={dark ? "out" : undefined}
-				data-note="the drawings are the projects' own logos, lifted straight out of their repos. the plants are stand-ins."
 				className={
 					// isolate: the animals restack by z-index every frame, and
 					// without a stacking context of its own those numbers would
 					// outrank the greeting, the card and anything else fixed
 					// over the page.
-					"vivarium-glass isolate relative h-[min(clamp(22rem,44vw,40rem),62vh)] max-[700px]:portrait:h-[70svh] w-full overflow-hidden border-y border-theme-border bg-theme-panel/40 " +
+					"vivarium-glass isolate relative h-[clamp(24rem,70svh,64rem)] max-[700px]:portrait:h-[74svh] w-full overflow-hidden bg-theme-bg " +
 					(shaking ? "vivarium-shake" : "")
 				}
 			>
 				<Scenery />
+				<Boughs
+					hiding={hiding}
+					picked={picked}
+					onHover={(over) => setHovered((h) => (over ? TWIG : h === TWIG ? null : h))}
+					onPick={(perch) => {
+						setPicked((p) => new Set(p).add(perch));
+						setSaid(TWIG_SAID);
+						window.clearTimeout(twigTimerRef.current);
+						twigTimerRef.current = window.setTimeout(
+							// Something else may have been said since.
+							() => setSaid((now) => (now === TWIG_SAID ? "" : now)),
+							TWIG_SAID_MS,
+						);
+					}}
+				/>
 
 				{/* Cephalote's door. Drawn here, like the cave, as a stand-in. */}
-				<div
+				<button
 					ref={nestRef}
-					aria-hidden="true"
-					className="vivarium-prop pointer-events-none absolute left-0 top-0 z-[5] text-theme-border"
+					type="button"
+					aria-label="Knock at Cephalote's door"
+					onClick={knock}
+					onPointerEnter={() => setHovered(DOOR)}
+					onPointerLeave={() => setHovered((h) => (h === DOOR ? null : h))}
+					className="vivarium-prop absolute left-0 top-0 z-[5] text-theme-border"
 				>
+					{/* On a phone the door is narrower than a fingertip. */}
+					<span aria-hidden="true" className="absolute -inset-y-2 -right-6 left-0" />
 					<svg viewBox="0 0 26 20" className="h-full w-full" preserveAspectRatio="none">
 						<path d="M0 20 L0 1 C 10 0, 24 5, 25 20 Z" className="fill-theme-bg" />
 						<path
@@ -1398,7 +1534,7 @@ export function Vivarium({
 							vectorEffect="non-scaling-stroke"
 						/>
 					</svg>
-				</div>
+				</button>
 				<div
 					ref={caveInsideRef}
 					className="vivarium-prop pointer-events-none absolute left-0 top-0 z-[5]"
@@ -1436,24 +1572,15 @@ export function Vivarium({
 						aria-hidden={c.key !== c.specimen.id || undefined}
 						tabIndex={c.key !== c.specimen.id ? -1 : undefined}
 						data-lit={c.habit.mode === "fly" || undefined}
-						onPointerDown={(e) => {
-							touchedRef.current = e.pointerType === "touch";
-							// Read now: a tap also fires mouseenter just before
-							// the click, which would put the label up first.
-							labelledRef.current = hovered === c.key;
-						}}
-						// A finger has no hover, so the first tap on an animal
-						// shows its name and only a second one opens the card.
 						onClickCapture={(e) => {
-							if (!touchedRef.current || labelledRef.current) return;
-							e.preventDefault();
-							e.stopPropagation();
-							setHovered(c.key);
-							window.clearTimeout(labelTimerRef.current);
-							labelTimerRef.current = window.setTimeout(
-								() => setHovered((h) => (h === c.key ? null : h)),
-								LABEL_MS,
-							);
+							// Its head is the door now, so this is a knock. A key
+							// press has no detail and still opens the card.
+							if (c.habit.stand === "guard" && e.detail > 0 && performance.now() < c.stillUntil) {
+								e.preventDefault();
+								e.stopPropagation();
+								knock();
+								return;
+							}
 						}}
 						onMouseEnter={() => setHovered(c.key)}
 						onMouseLeave={() => setHovered((h) => (h === c.key ? null : h))}
@@ -1463,14 +1590,14 @@ export function Vivarium({
 							width: c.width,
 							height: c.height,
 							transformOrigin:
-								c.habit.mode === "walk" || c.habit.mode === "roll"
+								c.habit.mode === "walk" || c.habit.mode === "roll" || c.habit.mode === "perch"
 									? "center bottom"
 									: "center center",
 						}}
 						aria-label={`${c.specimen.name}: ${c.specimen.tagline}`}
 						className={
-							"vivarium-critter absolute left-0 top-0 cursor-pointer transition-colors hover:text-theme-accent focus-visible:text-theme-accent " +
-							(spotlight === c.key ? "text-theme-accent" : "text-theme-text-secondary")
+							"vivarium-critter absolute left-0 top-0 cursor-pointer" +
+							(c.habit.mode === "perch" ? " vivarium-perched" : "")
 						}
 					>
 						{/* At this scale the drawing itself is a smaller target
@@ -1536,13 +1663,18 @@ export function Vivarium({
 					</span>
 				))}
 
-				{notes !== "off" && <Annotations fading={notes === "fading"} />}
-
 				{/* The label for whatever is under the cursor, pinned to the
 				    tank's corner. A label that chased a walking animal would be
 				    unreadable, and would cover the thing you are looking at. */}
+				{(hovered === TWIG || hovered === DOOR) && (
+					<div data-lit className="pointer-events-none absolute left-4 top-4 z-[20000] border border-theme-border bg-theme-bg px-3 py-1.5">
+						<p className="font-display text-base text-theme-text-primary">
+							{hovered === TWIG ? "twig" : "knock on Cephalote's door"}
+						</p>
+					</div>
+				)}
 				{hoveredSpecimen && (
-					<div data-lit className="pointer-events-none absolute left-4 top-4 z-[20000]">
+					<div data-lit className="pointer-events-none absolute left-4 top-4 z-[20000] pointer-coarse:hidden">
 						<div className="bw-bubble w-fit max-w-full rounded-sm border border-theme-border bg-theme-bg px-3 py-1.5">
 							<p className="font-display text-base text-theme-text-primary">
 								{hoveredSpecimen.name}{" "}
@@ -1557,88 +1689,17 @@ export function Vivarium({
 
 			{fooled && <Moult onClose={() => setFooled(false)} />}
 
-			{/* Right padding keeps the button clear of the fixed tools in the
-			    bottom-right corner, which sit over this row on first load. */}
-			<div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3 px-[max(4vmin,20px)] pr-24 pt-4">
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-					<span className="font-hand text-theme-text-secondary">feed them:</span>
-					{tray.slots.map((n, slot) => (
-						<CrumbScrap
-							// Keyed by slot, so the next crumb arrives under the
-							// same focus and Enter can be pressed again.
-							key={slot}
-							label={FEEDERS[n].crumb ?? ""}
-							full={crumbCount >= MAX_CRUMBS}
-							onDrop={(at) => {
-								if (!at) return dropCrumb(slot);
-								const r = tankRef.current?.getBoundingClientRect();
-								// Let go outside the tank: it goes back in the tray.
-								if (!r || at.x < r.left || at.x > r.right || at.y < r.top || at.y > r.bottom) return;
-								dropCrumb(slot, { x: at.x - r.left, y: at.y - r.top });
-							}}
-						/>
-					))}
-					{crumbCount >= MAX_CRUMBS && (
-						<span className="font-hand text-sm text-theme-comment">
-							that's plenty. let them eat.
-						</span>
-					)}
-				</div>
-				<div className="flex shrink-0 gap-2">
-					<button
-						type="button"
-						onClick={() => setDark((v) => !v)}
-						aria-pressed={dark}
-						className={
-							"rounded-sm border px-3 py-1.5 text-sm transition-colors " +
-							(dark
-								? "border-theme-accent text-theme-accent"
-								: "border-theme-border text-theme-text hover:border-theme-accent/70 hover:text-theme-accent")
-						}
-					>
-						Lights out
-					</button>
-					<button
-						type="button"
-						onClick={tapTheGlass}
-						className="rounded-sm border border-theme-border px-3 py-1.5 text-sm text-theme-text transition-colors hover:border-theme-accent/70 hover:text-theme-accent"
-					>
-						Tap the glass
-					</button>
-				</div>
-				{/* Full width, under the controls, so a long line never pushes
-				    them about. Left empty, it still holds its height. */}
-				<p aria-live="polite" className="min-h-5 w-full text-sm text-theme-comment">
-					{said ||
-						(reduced &&
-							"Your device has asked for less motion, so the animals are resting. Tap one to meet it.")}
-					<noscript>
-						The animals need JavaScript to walk about. The whole collection is
-						in the journal below.
-					</noscript>
-				</p>
-			</div>
 		</div>
 	);
 }
 
 /** What a click on Argia's shed skin gets. */
 function Moult({ onClose }: { onClose: () => void }) {
-	const ok = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
-		const returnTo = document.activeElement as HTMLElement | null;
-		ok.current?.focus();
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onClose();
-		};
-		document.addEventListener("keydown", onKey);
-		return () => {
-			document.removeEventListener("keydown", onKey);
-			returnTo?.focus?.();
-		};
-	}, [onClose]);
+	const box = useRef<HTMLDivElement>(null);
+	useDialog(true, box, onClose);
 	return (
 		<div
+			ref={box}
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="moult-title"
@@ -1656,7 +1717,6 @@ function Moult({ onClose }: { onClose: () => void }) {
 					nope, that is just a shedded layer, catch the real one instead
 				</p>
 				<button
-					ref={ok}
 					type="button"
 					onClick={onClose}
 					className="mt-4 rounded-sm border border-theme-border px-3 py-1.5 text-sm text-theme-text transition-colors hover:border-theme-accent/70 hover:text-theme-accent"
@@ -1730,66 +1790,5 @@ function CrumbScrap({
 		>
 			{label}
 		</button>
-	);
-}
-
-const NOTES_KEY = "smiduweorc-glass-notes-seen";
-
-function notesSeen(): boolean {
-	try {
-		return localStorage.getItem(NOTES_KEY) === "1";
-	} catch {
-		// Storage blocked: show them, and they go after the first touch as
-		// usual. Worst case they come back next visit.
-		return false;
-	}
-}
-
-function markNotesSeen(): void {
-	try {
-		localStorage.setItem(NOTES_KEY, "1");
-	} catch {
-		// nothing to do; see notesSeen
-	}
-}
-
-/** Notes written on the glass in the journal's pen, with an arrow each. Too
- *  small to be worth reading on a phone, so they only appear from tablet
- *  width up. */
-function Annotations({ fading }: { fading: boolean }) {
-	const pen = "font-hand text-sm leading-snug text-theme-text-secondary";
-	return (
-		<div
-			aria-hidden="true"
-			className={
-				"pointer-events-none absolute inset-0 z-[20001] hidden transition-opacity duration-700 md:block " +
-				(fading ? "opacity-0" : "opacity-100")
-			}
-		>
-			<div className="absolute bottom-[24%] right-[9%] w-44 -rotate-3 text-right">
-				<p className={pen}>the dung beetle's stash. go on, count them.</p>
-				<svg viewBox="0 0 60 60" className="ml-auto mr-0 mt-1 h-10 w-10 text-theme-text-secondary" fill="none">
-					<path
-						d="M40 4 C 46 20, 44 36, 30 52"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-					/>
-					<path d="M24 44 L 30 52 L 38 47" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-				</svg>
-			</div>
-			<div className="absolute left-[17%] top-[7%] w-48 rotate-2">
-				<svg viewBox="0 0 60 40" className="h-8 w-12 text-theme-text-secondary" fill="none">
-					<path
-						d="M56 34 C 40 30, 22 22, 8 8"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-					/>
-					<path d="M8 18 L 8 8 L 18 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-				</svg>
-				<p className={pen}>the plants are stand-ins. the animals are not.</p>
-			</div>
-		</div>
 	);
 }

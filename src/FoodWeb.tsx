@@ -3,34 +3,69 @@
 // Nodes are HTML buttons over an SVG of the edges, on one shared grid, so the
 // labels stay real text at real sizes.
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { bagwormQuip } from "./bagworm/Bagworm";
-import { useMediaQuery, usePrefersReducedMotion } from "./media";
+import { useCoarsePointer, useMediaQuery, usePrefersReducedMotion } from "./media";
 import { Plate } from "./vivarium/artwork";
 import { SpecimenLink } from "./SpecimenLink";
 import { SPECIMENS, byId, type Specimen } from "./specimens";
 
-const W = 1400;
-const H = 960;
-
-const NODES: Record<string, { x: number; y: number }> = {
-	"aphid-template": { x: 150, y: 110 },
-	"dung-beetle-template": { x: 150, y: 330 },
-	"rove-beetle": { x: 150, y: 600 },
-	darter: { x: 430, y: 330 },
-	firefly: { x: 700, y: 110 },
-	repletes: { x: 1030, y: 110 },
-	// The webhook handlers: a triangle under Firefly. fishhook-ant checks the
-	// sender, mycocepurus runs it once, burying-beetle keeps the order.
-	mycocepurus: { x: 700, y: 400 },
-	"fishhook-ant": { x: 400, y: 650 },
-	"burying-beetle": { x: 1000, y: 650 },
-	lacewing: { x: 1270, y: 340 },
-	antlion: { x: 1270, y: 620 },
+type Layout = {
+	w: number;
+	h: number;
+	nodes: Record<string, { x: number; y: number }>;
+	/** The cocoon casts' box. No edge runs to it. */
+	box: { x: number; y: number; w: number; h: number };
+	/** How the jigsaw is cut. */
+	cols: number;
+	rows: number;
 };
 
-// The cocoon casts' box, below the web; no edge runs to it.
-const BOX = { x: 700, y: 850, w: 420, h: 80 };
+const WIDE: Layout = {
+	w: 1400,
+	h: 960,
+	nodes: {
+		"aphid-template": { x: 150, y: 110 },
+		"dung-beetle-template": { x: 150, y: 330 },
+		"rove-beetle": { x: 150, y: 600 },
+		darter: { x: 440, y: 385 },
+		firefly: { x: 700, y: 110 },
+		repletes: { x: 1030, y: 110 },
+		// The webhook handlers: a triangle under Firefly. fishhook-ant checks the
+		// sender, mycocepurus runs it once, burying-beetle keeps the order.
+		mycocepurus: { x: 700, y: 400 },
+		"fishhook-ant": { x: 400, y: 650 },
+		"burying-beetle": { x: 1000, y: 650 },
+		lacewing: { x: 1270, y: 340 },
+		antlion: { x: 1270, y: 620 },
+	},
+	box: { x: 700, y: 850, w: 420, h: 80 },
+	cols: 4,
+	rows: 3,
+};
+
+// The same web stood on end, for windows too narrow for the other one.
+const UPRIGHT: Layout = {
+	w: 720,
+	h: 1930,
+	nodes: {
+		"aphid-template": { x: 360, y: 80 },
+		"dung-beetle-template": { x: 150, y: 300 },
+		darter: { x: 590, y: 300 },
+		"rove-beetle": { x: 150, y: 560 },
+		repletes: { x: 590, y: 500 },
+		firefly: { x: 360, y: 740 },
+		mycocepurus: { x: 360, y: 1090 },
+		"fishhook-ant": { x: 130, y: 1330 },
+		"burying-beetle": { x: 590, y: 1330 },
+		lacewing: { x: 130, y: 1570 },
+		antlion: { x: 590, y: 1570 },
+	},
+	box: { x: 360, y: 1800, w: 660, h: 90 },
+	cols: 3,
+	rows: 4,
+};
+
 const COCOONS = SPECIMENS.filter((s) => s.art === "cocoon");
 
 type Edge = {
@@ -72,9 +107,9 @@ const CAPTION_CLEAR = 34;
 const hasReverse = (e: Edge) =>
 	EDGES.some((o) => o.from === e.to && o.to === e.from);
 
-function geometry(e: Edge) {
-	const a = NODES[e.from];
-	const b = NODES[e.to];
+function geometry(e: Edge, { nodes }: Layout) {
+	const a = nodes[e.from];
+	const b = nodes[e.to];
 	const dx = b.x - a.x;
 	const dy = b.y - a.y;
 	const len = Math.hypot(dx, dy);
@@ -97,22 +132,19 @@ function geometry(e: Edge) {
 	return { d: `M${sx} ${sy} Q${cx} ${cy} ${ex} ${ey}`, mx, my };
 }
 
-// The jigsaw: the web is cut into COLS x ROWS pieces. Each piece is a whole
-// copy of the board, clipped to its own cell with knobs, so a piece carries
-// exactly the part of the drawing it covers. The prerendered page and any
-// visitor who already rebuilt it get the whole, working board.
-const COLS = 3;
-const ROWS = 2;
-const PIECES = COLS * ROWS;
-// How close to home, in board units, a dropped piece has to land to click in.
-const SNAP = 60;
-const KNOB = { x: 0.03, y: 0.05 };
-const SOLVED_KEY = "smiduweorc-web-mended";
+// The jigsaw. Each piece is a whole copy of the board, clipped to its own cell
+// with knobs, so it carries exactly the part of the drawing it covers. It only
+// falls apart when asked: the board is the one place the relations can be read.
+const KNOB = 0.16; // of a cell
 const GUST_MS = 650;
+const DRAG_START_PX = 6;
+/** How near home a piece has to be let go to click in, as a share of a cell. */
+const SNAP = 0.3;
+const MAX_TURN = 16; // degrees askew when it lands
+const NUDGE = 40; // board units per arrow key
 
-// Which way each inner edge's knob points: +1 right or down, -1 the other way.
-const V_KNOB = [1, -1, -1, 1];
-const H_KNOB = [1, -1, 1];
+/** Which way an inner edge's knob points. Any fixed mix of the two will do. */
+const knobSign = (i: number) => (((i * 7 + 3) % 5) % 2 === 0 ? 1 : -1);
 
 function edgePath(x0: number, y0: number, x1: number, y1: number, ox: number, oy: number) {
 	const dx = x1 - x0;
@@ -129,83 +161,103 @@ function edgePath(x0: number, y0: number, x1: number, y1: number, ox: number, oy
 }
 
 /** The piece's outline in objectBoundingBox units, so it scales with the board. */
-function piecePath(i: number) {
-	const c = i % COLS;
-	const r = Math.floor(i / COLS);
-	const l = c / COLS;
-	const rt = (c + 1) / COLS;
-	const t = r / ROWS;
-	const b = (r + 1) / ROWS;
-	// The same knob from both sides of an edge: one piece's tab is the other's hole.
-	const top = r > 0 ? H_KNOB[c] * KNOB.y : 0;
-	const bottom = r < ROWS - 1 ? H_KNOB[c] * KNOB.y : 0;
-	const left = c > 0 ? V_KNOB[r * (COLS - 1) + c - 1] * KNOB.x : 0;
-	const right = c < COLS - 1 ? V_KNOB[r * (COLS - 1) + c] * KNOB.x : 0;
+function piecePath(i: number, { cols, rows }: Layout) {
+	const c = i % cols;
+	const r = Math.floor(i / cols);
+	const l = c / cols;
+	const rt = (c + 1) / cols;
+	const t = r / rows;
+	const b = (r + 1) / rows;
+	// The same knob from both sides of an edge: one piece's tab is the other's
+	// hole. The board's own edge is straight.
+	const across = (row: number) => (row > 0 && row < rows ? (knobSign(row * cols + c) * KNOB) / rows : 0);
+	const down = (col: number) => (col > 0 && col < cols ? (knobSign(r * cols + col + 2) * KNOB) / cols : 0);
 	return (
 		`M${l} ${t} ` +
-		edgePath(l, t, rt, t, 0, top) +
-		edgePath(rt, t, rt, b, right, 0) +
-		edgePath(rt, b, l, b, 0, bottom) +
-		edgePath(l, b, l, t, left, 0) +
+		edgePath(l, t, rt, t, 0, across(r)) +
+		edgePath(rt, t, rt, b, down(c + 1), 0) +
+		edgePath(rt, b, l, b, 0, across(r + 1)) +
+		edgePath(l, b, l, t, down(c), 0) +
 		"Z"
 	);
 }
 
+/** How far a piece is from home, in board units, and how far askew. */
 type Spot = { x: number; y: number; turn: number };
 const HOME: Spot = { x: 0, y: 0, turn: 0 };
-const cellCentre = (i: number) => ({
-	x: ((i % COLS) + 0.5) * (W / COLS),
-	y: (Math.floor(i / COLS) + 0.5) * (H / ROWS),
+
+const homeOf = (i: number, { w, h, cols, rows }: Layout) => ({
+	x: ((i % cols) + 0.5) * (w / cols),
+	y: (Math.floor(i / cols) + 0.5) * (h / rows),
 });
 
-const inward = (at: number, of: number) =>
-	at === 0 ? 1 : at === of - 1 ? -1 : Math.random() < 0.5 ? 1 : -1;
+/** Kept inside the board, or up to `margin` either side of it, so a piece can
+ *  lie anywhere on the page's width and never over the words above. */
+function within(i: number, spot: Spot, layout: Layout, margin: number): Spot {
+	const home = homeOf(i, layout);
+	const half = layout.w / layout.cols / 2;
+	const tall = layout.h / layout.rows / 2;
+	const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+	return {
+		x: clamp(home.x + spot.x, half - margin, layout.w - half + margin) - home.x,
+		y: clamp(home.y + spot.y, tall, layout.h - tall) - home.y,
+		turn: spot.turn,
+	};
+}
 
-/** Every piece to some other piece's cell, a little askew. */
-function scatter(): Spot[] {
-	const order = [...Array(PIECES).keys()];
-	do {
-		for (let i = order.length - 1; i > 0; i--) {
-			const j = Math.floor(Math.random() * (i + 1));
-			[order[i], order[j]] = [order[j], order[i]];
-		}
-	} while (order.some((o, i) => o === i));
-	return order.map((to, i) => {
-		const a = cellCentre(i);
-		const b = cellCentre(to);
-		return {
-			// Nudged only inwards at the board's edges, so no piece hangs
-			// outside the frame where it would be cut off.
-			x: b.x - a.x + inward(to % COLS, COLS) * Math.random() * 30,
-			y: b.y - a.y + inward(Math.floor(to / COLS), ROWS) * Math.random() * 24,
-			turn: (Math.random() - 0.5) * 8,
-		};
+const isNear = (s: Spot, { w, h, cols, rows }: Layout) =>
+	Math.hypot(s.x, s.y) < SNAP * Math.min(w / cols, h / rows);
+
+/** Which way it still has to go, for whoever cannot see it. */
+function wayHome({ x, y }: Spot): string {
+	const across = Math.abs(x) >= NUDGE ? [x > 0 ? "left" : "right"] : [];
+	const down = Math.abs(y) >= NUDGE ? [y > 0 ? "up" : "down"] : [];
+	return [...across, ...down].join(" and ") || "right about there";
+}
+
+/** Thrown anywhere, one to a patch of ground so that they do not land in a
+ *  heap, and none already home. */
+function scatter(layout: Layout, margin: number): Spot[] {
+	const { w, h, cols, rows } = layout;
+	const pieces = cols * rows;
+	const patches = [...Array(pieces).keys()];
+	for (let i = pieces - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[patches[i], patches[j]] = [patches[j], patches[i]];
+	}
+	const spread = (w + margin * 2) / w;
+	return patches.map((patch, i) => {
+		const home = homeOf(i, layout);
+		const to = homeOf(patch, layout);
+		const loose = (cell: number) => (Math.random() - 0.5) * cell * 0.8;
+		const spot = within(
+			i,
+			{
+				x: (to.x - w / 2) * spread + w / 2 + loose(w / cols) - home.x,
+				y: to.y + loose(h / rows) - home.y,
+				turn: (Math.random() - 0.5) * 2 * MAX_TURN,
+			},
+			layout,
+			margin,
+		);
+		const away = i % cols < cols / 2 ? 1 : -1;
+		return isNear(spot, layout) ? { ...spot, x: spot.x + (away * w) / cols } : spot;
 	});
 }
 
-function readMended() {
-	try {
-		return localStorage.getItem(SOLVED_KEY) === "1";
-	} catch {
-		return false;
-	}
-}
-
-function writeMended() {
-	try {
-		localStorage.setItem(SOLVED_KEY, "1");
-	} catch {
-		// Not remembered; the gust may come again next visit.
-	}
-}
-
-function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuffix?: string }) {
+const Board = memo(function Board({
+	onOpen,
+	layout,
+	idSuffix = "",
+}: {
+	onOpen: (s: Specimen) => void;
+	layout: Layout;
+	idSuffix?: string;
+}) {
+	const { w: W, h: H, box: BOX, nodes: NODES } = layout;
 	// The animal under the pointer or the focus: its own edges stay and the
 	// rest fade, so one animal's relations can be read out of the tangle.
 	const [on, setOn] = useState<string | null>(null);
-	// At phone width the names would wrap into a column taller than the
-	// space left for it, over the animals. There it starts as one line.
-	const [castsOpen, setCastsOpen] = useState(false);
 	const faded = (e: Edge) => on !== null && e.from !== on && e.to !== on;
 	return (
 		<>
@@ -230,7 +282,7 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 				{EDGES.map((e) => (
 					<path
 						key={e.from + e.to}
-						d={geometry(e).d}
+						d={geometry(e, layout).d}
 						fill="none"
 						stroke="currentColor"
 						strokeWidth={e.kind === "descends" ? 2 : 1.5}
@@ -245,16 +297,16 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 			</svg>
 
 			{EDGES.map((e) => {
-				const { mx, my } = geometry(e);
+				const { mx, my } = geometry(e, layout);
 				return (
 					<span
 						key={`label-${e.from}-${e.to}`}
 						className={
-							"absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-theme-panel px-1.5 text-sm transition-opacity " +
+							"absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap bg-theme-panel px-1 text-xs outline-2 outline-theme-panel sm:px-1.5 sm:text-sm transition-opacity " +
 						(faded(e) ? "opacity-15 " : "") +
 						(e.kind === "descends"
 							? "text-theme-text-secondary"
-							: "italic text-theme-comment")
+							: "italic text-theme-text-secondary")
 						}
 						style={{ left: `${(mx / W) * 100}%`, top: `${(my / H) * 100}%` }}
 					>
@@ -273,22 +325,13 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 					minHeight: `${(BOX.h / H) * 100}%`,
 				}}
 			>
-				<span className="font-display text-xl text-theme-text-primary max-md:hidden">templates</span>
-				<button
-					type="button"
-					aria-expanded={castsOpen}
-					onClick={() => setCastsOpen((o) => !o)}
-					className="font-display text-lg text-theme-text-primary md:hidden"
-				>
-					templates ({COCOONS.length}) {castsOpen ? "−" : "+"}
-				</button>
-				<span className={(castsOpen ? "flex" : "hidden") + " flex-wrap justify-center gap-x-3 gap-y-1 md:flex"}>
+				<span className="font-display text-lg text-theme-text-primary sm:text-xl">templates</span>
+				<span className="flex flex-wrap justify-center gap-x-3 gap-y-1">
 					{COCOONS.map((s) => (
 						<SpecimenLink
 							key={s.id}
 							specimen={s}
 							onOpen={onOpen}
-							data-note={s.note}
 							className="font-mono text-xs text-theme-text-secondary underline decoration-theme-border underline-offset-4 transition-colors hover:text-theme-text-primary hover:decoration-theme-accent"
 						>
 							{s.name}
@@ -305,18 +348,17 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 						key={id}
 						specimen={s}
 						onOpen={onOpen}
-						data-note={s.note}
 						onMouseEnter={() => setOn(id)}
 						onMouseLeave={() => setOn(null)}
 						onFocus={() => setOn(id)}
 						onBlur={() => setOn(null)}
-						className="group absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-sm p-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+						className="group absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-sm p-1 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-theme-accent"
 						style={{ left: `${(p.x / W) * 100}%`, top: `${(p.y / H) * 100}%` }}
 					>
-						<span className="flex h-16 w-full items-center justify-center text-theme-text-secondary transition-colors group-hover:text-theme-accent">
-							<Plate artwork={s.art} className="h-full w-28" />
+						<span className="flex h-10 w-full sm:h-16 items-center justify-center text-theme-text-secondary transition-colors group-hover:text-theme-accent">
+							<Plate artwork={s.art} className="h-full w-16 sm:w-28" />
 						</span>
-						<span className="font-display text-lg leading-tight text-theme-text-primary">
+						<span className="font-display text-xs leading-tight text-theme-text-primary sm:text-lg">
 							{s.name}
 						</span>
 					</SpecimenLink>
@@ -324,209 +366,280 @@ function Board({ onOpen, idSuffix = "" }: { onOpen: (s: Specimen) => void; idSuf
 			})}
 		</>
 	);
-}
+});
 
 export function FoodWeb({ onOpen }: { onOpen: (s: Specimen) => void }) {
+	const layout = useMediaQuery("(max-width: 63.99rem)") ? UPRIGHT : WIDE;
+	// Keyed: turning a phone round is a different board, so it starts whole.
+	return <Web key={layout.cols} layout={layout} onOpen={onOpen} />;
+}
+
+function Web({ layout, onOpen }: { layout: Layout; onOpen: (s: Specimen) => void }) {
 	const reduced = usePrefersReducedMotion();
-	// The board is 46rem wide. Narrower than that it scrolls in its frame,
-	// and loose pieces covering the frame would leave nothing to scroll by,
-	// so phones get the whole web and no puzzle.
-	const fits = useMediaQuery("(min-width: 48rem)");
-	const playable = fits && !reduced;
+	const coarse = useCoarsePointer();
+	const { w, h, cols, rows } = layout;
+	const pieces = [...Array(cols * rows).keys()];
 	const frame = useRef<HTMLDivElement>(null);
-	// null is the whole board. Otherwise each piece's offset from home.
+	const wind = useRef<HTMLButtonElement>(null);
+	/** Where each piece lies, or null while the board is whole. */
 	const [spots, setSpots] = useState<Spot[] | null>(null);
 	const [gusting, setGusting] = useState(false);
+	/** Loose pieces from the bottom of the pile to the top. */
+	const [pile, setPile] = useState<number[]>(pieces);
 	const [held, setHeld] = useState<number | null>(null);
+	/** Picked up by a tap, waiting for a second one to say where it goes. */
+	const [picked, setPicked] = useState<number | null>(null);
 	const [said, setSaid] = useState("");
-	const grab = useRef<{ i: number; x: number; y: number; from: Spot } | null>(null);
+	const grab = useRef<{ i: number; x: number; y: number; from: Spot; moved: boolean } | null>(null);
 
-	// The cutscene: the first time the web comes into view, a gust shakes it
-	// and knocks the pieces apart. Once, ever, unless the visitor asks again.
-	useEffect(() => {
-		// The scrolling frame, not the board: on a phone the board is wider
-		// than the screen and never shows more than half of itself.
-		const el = frame.current?.parentElement;
-		if (!el || !playable || readMended()) return;
-		let timer = 0;
-		const watch = new IntersectionObserver(
-			([entry]) => {
-				if (!entry.isIntersecting) return;
-				watch.disconnect();
-				timer = window.setTimeout(() => knockApart(), 500);
-			},
-			{ threshold: 0.6 },
-		);
-		watch.observe(el);
-		return () => {
-			watch.disconnect();
-			window.clearTimeout(timer);
-		};
-	}, [playable]);
+	/** A drag ends in a click on the same piece, which is not a pick. */
+	const dragged = useRef(false);
 
-	function knockApart() {
-		setGusting(true);
-		setSaid("");
-		window.setTimeout(() => {
-			setGusting(false);
-			setSpots(scatter());
-			setSaid("a gust knocked the web apart. drag the pieces back where they go.");
-		}, GUST_MS);
-	}
-
-	function mend(line: string) {
-		writeMended();
-		setSpots(null);
-		setSaid(line);
-	}
-
-	const onDown = (i: number) => (ev: PointerEvent<HTMLDivElement>) => {
-		if (!spots || ev.button !== 0) return;
-		ev.currentTarget.setPointerCapture(ev.pointerId);
-		grab.current = { i, x: ev.clientX, y: ev.clientY, from: spots[i] };
-		setHeld(i);
+	/** The page's margin beside the board, in board units. */
+	const margin = () => {
+		const r = frame.current?.getBoundingClientRect();
+		return r ? (r.left / r.width) * w : 0;
 	};
-	const onMove = (ev: PointerEvent<HTMLDivElement>) => {
-		const g = grab.current;
-		if (!g || !spots || !frame.current) return;
-		const r = frame.current.getBoundingClientRect();
-		const next = [...spots];
-		next[g.i] = {
-			x: g.from.x + ((ev.clientX - g.x) / r.width) * W,
-			y: g.from.y + ((ev.clientY - g.y) / r.height) * H,
-			turn: g.from.turn,
+	const unit = () => w / (frame.current?.clientWidth || w);
+
+	const knockApart = () => {
+		const fall = () => {
+			setGusting(false);
+			setSpots(scatter(layout, margin()));
+			setSaid(
+				"Drag the pieces back where they go, or move them with the arrow keys.",
+			);
 		};
+		if (reduced) {
+			fall();
+			return;
+		}
+		setGusting(true);
+		window.setTimeout(fall, GUST_MS);
+	};
+
+	/** Let a piece go. Near enough to home, it clicks in. */
+	const letGo = (i: number, spot: Spot) => {
+		if (!spots) return;
+		const next = [...spots];
+		next[i] = isNear(spot, layout) ? HOME : within(i, spot, layout, margin());
+		if (next.some((s) => s !== HOME)) {
+			setSpots(next);
+			if (next[i] === HOME) setSaid(`${next.filter((s) => s === HOME).length} of ${pieces.length} in place.`);
+			return;
+		}
+		setSpots(null);
+		setSaid("The web is whole again.");
+		// Whatever had the focus went with the pieces.
+		wind.current?.focus({ preventScroll: true });
+		bagwormQuip(frame.current, "that's all of it back.");
+	};
+	const toTop = (i: number) => setPile((p) => [...p.filter((x) => x !== i), i]);
+
+	const onDown = (i: number) => (e: PointerEvent<HTMLDivElement>) => {
+		dragged.current = false;
+		if (!spots || e.button !== 0) return;
+		grab.current = { i, x: e.clientX, y: e.clientY, from: spots[i], moved: false };
+	};
+	const lift = (el: HTMLElement, pointerId: number) => {
+		const g = grab.current;
+		if (!g) return;
+		g.moved = true;
+		el.setPointerCapture(pointerId);
+		toTop(g.i);
+		setHeld(g.i);
+		setPicked(null);
+	};
+	const pulled = (e: PointerEvent<HTMLDivElement>, g: NonNullable<typeof grab.current>): Spot => ({
+		x: g.from.x + (e.clientX - g.x) * unit(),
+		y: g.from.y + (e.clientY - g.y) * unit(),
+		turn: 0,
+	});
+	const onMove = (e: PointerEvent<HTMLDivElement>) => {
+		const g = grab.current;
+		if (!g || !spots) return;
+		if (!g.moved) {
+			// Let go somewhere else before it counted as a drag.
+			if (e.buttons === 0) grab.current = null;
+			if (e.buttons === 0 || Math.hypot(e.clientX - g.x, e.clientY - g.y) < DRAG_START_PX) return;
+			lift(e.currentTarget, e.pointerId);
+		}
+		const next = [...spots];
+		next[g.i] = within(g.i, pulled(e, g), layout, margin());
 		setSpots(next);
 	};
-	const onUp = () => {
+	const onUp = (e: PointerEvent<HTMLDivElement>) => {
 		const g = grab.current;
 		grab.current = null;
 		setHeld(null);
-		if (!g || !spots) return;
-		const s = spots[g.i];
-		if (Math.hypot(s.x, s.y) > SNAP) return;
-		const next = [...spots];
-		next[g.i] = HOME;
-		if (next.every((p) => p === HOME)) {
-			mend("the web holds again.");
-			bagwormQuip(frame.current, "all back together. every strand in its place.");
-		} else {
-			setSpots(next);
+		if (!g?.moved) return;
+		dragged.current = true;
+		letGo(g.i, pulled(e, g));
+	};
+	/** The browser took the finger for a scroll: the piece never left. */
+	const onCancel = () => {
+		const g = grab.current;
+		grab.current = null;
+		setHeld(null);
+		if (g?.moved) setSpots((all) => all && all.map((s, n) => (n === g.i ? g.from : s)));
+	};
+	// On the click and not the release: the layer that waits for the second tap
+	// would otherwise be there in time to catch the end of the first.
+	const onPick = (i: number) => () => {
+		if (dragged.current) {
+			dragged.current = false;
+			return;
 		}
+		toTop(i);
+		setPicked(i);
+	};
+	const onKey = (i: number) => (e: KeyboardEvent<HTMLDivElement>) => {
+		if ((e.key === "Enter" || e.key === " ") && spots) {
+			e.preventDefault();
+			letGo(i, HOME);
+			return;
+		}
+		const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+		if (!step || !spots) return;
+		e.preventDefault();
+		toTop(i);
+		const to = { x: spots[i].x + step[0] * NUDGE, y: spots[i].y + step[1] * NUDGE, turn: 0 };
+		setSaid(`Piece ${i + 1} goes ${wayHome(to)}.`);
+		letGo(i, to);
+	};
+	const placePicked = (e: MouseEvent<HTMLDivElement>) => {
+		const r = frame.current?.getBoundingClientRect();
+		if (picked === null || !r) return;
+		const home = homeOf(picked, layout);
+		setPicked(null);
+		letGo(picked, {
+			x: (e.clientX - r.left) * unit() - home.x,
+			y: (e.clientY - r.top) * unit() - home.y,
+			turn: 0,
+		});
 	};
 
-	const loose = spots !== null || gusting;
 	return (
 		<>
 			{/* The same facts as sentences, for screen readers. */}
 			<ul className="sr-only">
 				{EDGES.map((e) => (
-					<li key={e.from + e.to} className="text-theme-text-secondary">
-						<span className="text-theme-text-primary">{byId(e.from)?.name}</span>
-						{e.kind === "descends" ? " to " : " hands "}
-						{e.kind === "hands" && <span>{e.label} to </span>}
-						<span className="text-theme-text-primary">{byId(e.to)?.name}</span>
-						{e.kind === "descends" && (
-							<span className="text-theme-comment">: {e.label}</span>
-						)}
+					<li key={e.from + e.to}>
+						{byId(e.from)?.name}
+						{e.kind === "descends" ? " to " : ` hands ${e.label} to `}
+						{byId(e.to)?.name}
+						{e.kind === "descends" && `: ${e.label}`}
 					</li>
 				))}
 			</ul>
 
-			{/* Phones scroll the web inside its own frame, never the page. */}
-			<p className="font-hand mb-2 text-sm text-theme-comment md:hidden">
-				swipe sideways to see the whole web
-			</p>
-			<div className="-mx-2 overflow-x-auto px-2 pb-8 pt-3">
-				<div
-					ref={frame}
-					className={"relative mx-auto w-full min-w-[54rem] max-w-[90rem]" + (gusting ? " web-gust" : "")}
-					style={{ aspectRatio: `${W} / ${H}` }}
-				>
-					{!loose && <Board onOpen={onOpen} />}
-					{loose && (
-						<>
-							{/* Where the pieces go: faint outlines of the cells. */}
-							<svg
-								viewBox="0 0 1 1"
-								preserveAspectRatio="none"
-								className="absolute inset-0 h-full w-full text-theme-border"
-								aria-hidden="true"
-							>
-								{[...Array(PIECES).keys()].map((i) => (
-									<path key={i} d={piecePath(i)} fill="none" stroke="currentColor" strokeWidth={1} strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />
-								))}
-								<defs>
-									{[...Array(PIECES).keys()].map((i) => (
-										<clipPath key={i} id={`fw-piece-${i}`} clipPathUnits="objectBoundingBox">
-											<path d={piecePath(i)} />
-										</clipPath>
-									))}
-								</defs>
-							</svg>
-							{[...Array(PIECES).keys()].map((i) => {
-								const s = spots?.[i] ?? HOME;
-								const c = cellCentre(i);
-								const home = s === HOME && spots !== null;
-								return (
-									<div
-										key={i}
-										aria-hidden="true"
-										data-drag
-										onPointerDown={onDown(i)}
-										onPointerMove={onMove}
-										onPointerUp={onUp}
-										onPointerCancel={onUp}
-										className={
-											"web-piece absolute inset-0 touch-none select-none bg-theme-panel " +
-											(home ? "pointer-events-none " : "cursor-grab ") +
-											(held === i ? "z-20 cursor-grabbing " : home ? "z-0 " : "z-10 ") +
-											(held === i ? "" : "transition-transform duration-700 ease-out")
-										}
-										style={{
-											clipPath: `url(#fw-piece-${i})`,
-											transformOrigin: `${(c.x / W) * 100}% ${(c.y / H) * 100}%`,
-											transform: `translate(${(s.x / W) * 100}%, ${(s.y / H) * 100}%) rotate(${held === i ? 0 : s.turn}deg)`,
-										}}
-									>
-										<div inert className="absolute inset-0">
-											<Board onOpen={onOpen} idSuffix={`-${i}`} />
-										</div>
-										{/* The cut, so a loose piece reads as a piece. */}
-										{!home && (
-											<svg viewBox="0 0 1 1" preserveAspectRatio="none" className="absolute inset-0 h-full w-full text-theme-text-secondary" aria-hidden="true">
-												<path d={piecePath(i)} fill="none" stroke="currentColor" strokeWidth={3} vectorEffect="non-scaling-stroke" />
-											</svg>
-										)}
-									</div>
-								);
-							})}
-						</>
-					)}
+			{/* A finger that drags a piece cannot also scroll past a board that
+			    is taller than the screen, so on touch the web stays whole. */}
+			{!coarse && (
+				<div className="relative z-40 mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+					<button
+						ref={wind}
+						type="button"
+						// Not disabled: that would drop the keyboard's place.
+						aria-disabled={gusting || undefined}
+						onClick={() => {
+							if (gusting) return;
+							if (!spots) {
+								knockApart();
+								return;
+							}
+							setSpots(null);
+							setPicked(null);
+							setSaid("");
+						}}
+						className="quiet-button bg-theme-panel"
+					>
+						{spots ? "solve it for me" : "turn it into a jigsaw"}
+					</button>
+					<p aria-live="polite" className="min-h-6 text-theme-text">
+						{said}
+					</p>
 				</div>
-			</div>
+			)}
 
-			<div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-				<p aria-live="polite" className="font-hand text-theme-comment">
-					{said}
-				</p>
+			<div
+				ref={frame}
+				className={"relative mx-auto w-full max-w-[90rem]" + (gusting ? " web-gust" : "")}
+				style={{ aspectRatio: `${w} / ${h}` }}
+			>
+				{!spots && <Board onOpen={onOpen} layout={layout} />}
 				{spots && (
-					<button
-						type="button"
-						onClick={() => mend("put back for you.")}
-						className="text-sm text-theme-text-secondary underline decoration-theme-border underline-offset-4 hover:text-theme-text-primary"
-					>
-						put it back for me
-					</button>
-				)}
-				{!loose && playable && (
-					<button
-						type="button"
-						onClick={knockApart}
-						className="text-sm text-theme-comment underline decoration-theme-border underline-offset-4 hover:text-theme-text-primary"
-					>
-						knock it apart
-					</button>
+					<>
+						{/* Where they go. */}
+						<svg
+							viewBox="0 0 1 1"
+							preserveAspectRatio="none"
+							className="absolute inset-0 h-full w-full overflow-visible text-theme-border"
+							aria-hidden="true"
+						>
+							{pieces.map((i) => (
+								<path key={i} d={piecePath(i, layout)} fill="none" stroke="currentColor" strokeWidth={1.5} strokeDasharray="4 6" vectorEffect="non-scaling-stroke" />
+							))}
+							<defs>
+								{pieces.map((i) => (
+									<clipPath key={i} id={`fw-piece-${i}`} clipPathUnits="objectBoundingBox">
+										<path d={piecePath(i, layout)} />
+									</clipPath>
+								))}
+							</defs>
+						</svg>
+						{pieces.map((i) => {
+							const s = spots[i];
+							const done = s === HOME;
+							const home = homeOf(i, layout);
+							return (
+								<div
+									key={i}
+									role="button"
+									aria-label={`Piece ${i + 1}. Arrow keys move it, Enter puts it in its place.`}
+									aria-disabled={done || undefined}
+									tabIndex={done ? -1 : 0}
+									data-lifted={held === i || picked === i || undefined}
+									onPointerDown={onDown(i)}
+									onPointerMove={onMove}
+									onPointerUp={onUp}
+									onPointerCancel={onCancel}
+									onClick={onPick(i)}
+									onKeyDown={onKey(i)}
+									className={
+										"web-piece absolute inset-0 touch-pan-y select-none bg-theme-panel outline-hidden [-webkit-touch-callout:none] " +
+										(done ? "pointer-events-none " : "cursor-grab active:cursor-grabbing ") +
+										(held === i ? "" : "transition-transform duration-300 ease-out motion-reduce:transition-none")
+									}
+									style={{
+										zIndex: done ? 0 : 1 + pile.indexOf(i),
+										clipPath: `url(#fw-piece-${i})`,
+										transformOrigin: `${(home.x / w) * 100}% ${(home.y / h) * 100}%`,
+										transform: `translate(${(s.x / w) * 100}%, ${(s.y / h) * 100}%) rotate(${picked === i ? 0 : s.turn}deg)`,
+									}}
+								>
+									<div inert className="absolute inset-0">
+										<Board onOpen={onOpen} layout={layout} idSuffix={`-${i}`} />
+									</div>
+									<svg viewBox="0 0 1 1" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+										<path
+											d={piecePath(i, layout)}
+											fill="none"
+											stroke="currentColor"
+											strokeWidth={done ? 1 : 4}
+											vectorEffect="non-scaling-stroke"
+											className="web-cut"
+										/>
+									</svg>
+								</div>
+							);
+						})}
+						{picked !== null && (
+							// Takes the second tap wherever it lands, on another piece
+							// or on bare ground.
+							<div onClick={placePicked} className="absolute inset-y-0 -inset-x-[6vw] z-30 cursor-grabbing" />
+						)}
+					</>
 				)}
 			</div>
 		</>

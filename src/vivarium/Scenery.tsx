@@ -14,10 +14,14 @@ const stroke = {
 	vectorEffect: "non-scaling-stroke",
 } as const;
 
-/** A bare branch planted at the left wall, tall enough to reach the lid. */
+/** A bare branch planted by the cave, tall enough to reach the lid. */
 function Branch({ className = "" }: { className?: string }) {
 	return (
 		<svg viewBox="0 0 220 400" className={className} aria-hidden="true">
+			<path
+				d="M58 400 C 60 340, 52 300, 62 250 C 70 210, 66 160, 78 112 C 86 80, 92 52, 104 18 L 116 30 C 108 66, 104 98, 98 128 C 88 176, 90 222, 84 262 C 76 310, 82 352, 84 400 Z"
+				className="fill-current"
+			/>
 			<g {...stroke}>
 				<path d="M58 400 C 60 340, 52 300, 62 250 C 70 210, 66 160, 78 112 C 86 80, 92 52, 104 18" />
 				<path d="M84 400 C 82 352, 76 310, 84 262 C 90 222, 88 176, 98 128 C 104 98, 108 66, 116 30" />
@@ -243,9 +247,8 @@ function WideScenery() {
 			aria-hidden="true"
 			className={"pointer-events-none absolute inset-0 text-theme-border " + WIDE}
 		>
-			<Branch className="absolute bottom-0 left-[1%] h-[96%] w-auto" />
 			<Vine className="absolute left-[38%] top-0 h-[46%] w-auto" />
-			<Vine className="absolute left-[71%] top-0 h-[30%] w-auto -scale-x-100" />
+			<Vine className="absolute left-[60%] top-0 h-[26%] w-auto -scale-x-100" />
 			<Fern className="absolute bottom-0 left-[24%] h-[34%] w-auto" />
 			<Fern className="absolute bottom-0 left-[56%] h-[26%] w-auto -scale-x-100" />
 			<Tuft className="absolute bottom-0 left-[16%] h-[12%] w-auto" />
@@ -342,3 +345,117 @@ export function Boll() {
 		</svg>
 	);
 }
+
+// Twigs that could pass for a stick insect, or the other way about. Each
+// stands with its feet at the bottom of a 400 by 200 box, where the bough is.
+const TWIGS = [
+	"M20 198 C 34 120, 70 74, 150 58 S 300 74, 372 24 M146 60 C 142 110, 128 150, 116 198 M250 68 C 262 116, 276 156, 298 198",
+	"M34 30 C 90 70, 160 62, 230 66 S 350 110, 378 198 M150 64 C 134 112, 110 150, 96 198 M236 68 C 238 116, 226 160, 230 198 M300 84 C 326 72, 344 52, 352 26",
+	"M22 118 C 80 76, 150 50, 226 60 S 336 58, 384 34 M104 74 C 88 120, 62 160, 56 198 M196 58 C 200 110, 186 156, 190 198 M288 60 C 304 110, 322 156, 330 198",
+];
+const TIPS = ["372px 24px", "34px 30px", "384px 34px"];
+
+/** Where a twig grows from a bough: across it, and down to its top edge, as
+ *  shares of the bough's box. */
+type Perch = { x: number; y: number; turn: number; twig: number };
+type Bough = { ratio: string; twigWidth: string; d: string; shoots: string; at: string; perches: Perch[] };
+
+const LONG_BOUGH: Bough = {
+	ratio: "700 / 200",
+	twigWidth: "19%",
+	d: "M700 128 C 600 138, 520 148, 430 126 S 220 94, 14 82 C 120 102, 220 116, 300 132 S 540 182, 700 170 Z",
+	shoots:
+		"M470 140 C 456 160, 452 176, 440 190 M440 190 C 428 186, 422 192, 420 200 C 432 204, 440 200, 440 190 Z " +
+		"M262 110 C 250 132, 236 142, 222 150 M222 150 C 208 146, 200 154, 198 164 C 212 166, 222 162, 222 150 Z M60 86 C 40 74, 26 60, 8 56",
+	at: "right-[44%] top-[27%] w-[min(230%,56vw)] max-[700px]:portrait:right-0 max-[700px]:portrait:top-[3%] max-[700px]:portrait:w-[86vw]",
+	perches: [
+		{ x: 0.81, y: 0.71, turn: -2, twig: 0 },
+		{ x: 0.53, y: 0.58, turn: 9, twig: 1 },
+		{ x: 0.22, y: 0.47, turn: 4, twig: 2 },
+	],
+};
+const SHORT_BOUGH: Bough = {
+	ratio: "460 / 160",
+	twigWidth: "29%",
+	d: "M0 58 C 90 50, 170 70, 250 64 S 390 40, 452 26 C 390 56, 320 86, 250 88 S 90 86, 0 98 Z",
+	shoots: "M196 84 C 206 102, 204 118, 214 132 M214 132 C 204 138, 204 148, 210 156 C 220 150, 222 140, 214 132 Z M400 48 C 420 52, 434 62, 446 74",
+	at: "left-0 top-[34%] w-[min(29vw,30rem)] max-[700px]:portrait:hidden",
+	perches: [
+		{ x: 0.24, y: 0.36, turn: 3, twig: 2 },
+		{ x: 0.7, y: 0.38, turn: -7, twig: 1 },
+	],
+};
+const BOUGHS = [LONG_BOUGH, SHORT_BOUGH];
+
+/** The tree and its boughs. The stick insect takes the place of one twig, so
+ *  the twig at `hiding` is left out. The vivarium finds the places to stand by
+ *  their data-perch, which counts across both boughs. */
+export function Boughs({
+	hiding,
+	picked,
+	onPick,
+	onHover,
+}: {
+	hiding: number;
+	picked: ReadonlySet<number>;
+	onPick: (perch: number) => void;
+	onHover: (over: boolean) => void;
+}) {
+	const grow = (b: Bough, first: number) => (
+		<div className={"absolute " + b.at} style={{ aspectRatio: b.ratio }}>
+			<svg viewBox={`0 0 ${b.ratio.replace(" / ", " ")}`} className="absolute inset-0 h-full w-full overflow-visible">
+				<path d={b.d} className="fill-current" />
+				<path d={b.shoots} {...stroke} />
+			</svg>
+			{b.perches.map((p, i) => {
+				const n = first + i;
+				return (
+					<div
+						key={n}
+						data-perch={n}
+						data-turn={p.turn}
+						className="absolute aspect-[2/1] -translate-x-1/2 -translate-y-[96%]"
+						style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: b.twigWidth }}
+					>
+						{n !== hiding && (
+							// Nothing here for a keyboard to find that the insect's
+							// own link does not already give it.
+							<button
+								type="button"
+								tabIndex={-1}
+								onPointerEnter={() => onHover(true)}
+								onPointerLeave={() => onHover(false)}
+								onClick={() => onPick(n)}
+								data-picked={picked.has(n) || undefined}
+								className="twig pointer-events-auto h-full w-full"
+								style={{ rotate: `${p.turn}deg` }}
+							>
+								<svg viewBox="0 0 400 200" className="h-full w-full overflow-visible">
+									<path d={TWIGS[p.twig]} fill="none" stroke="currentColor" strokeWidth="19" strokeLinecap="round" strokeLinejoin="round" />
+									<path
+										d="M0 0 C 10 -26, 40 -34, 62 -24 C 54 -4, 26 10, 0 0 Z"
+										className="fill-current"
+										style={{ transform: `translate(${TIPS[p.twig].replace(" ", ", ")})` }}
+									/>
+								</svg>
+							</button>
+						)}
+					</div>
+				);
+			})}
+		</div>
+	);
+	return (
+		<div aria-hidden="true" className="bark pointer-events-none absolute inset-0">
+			<div className="absolute bottom-0 right-[9%] aspect-[220/400] h-[96%] max-[700px]:portrait:contents">
+				<Branch className="h-full w-full -scale-x-100 max-[700px]:portrait:hidden" />
+				{/* Where the root leaves from. See Roots.tsx. */}
+				<span data-trunk="" className="absolute bottom-0 left-[62%] h-px w-[11.5%] max-[700px]:portrait:hidden" />
+				{grow(LONG_BOUGH, 0)}
+			</div>
+			{grow(SHORT_BOUGH, LONG_BOUGH.perches.length)}
+		</div>
+	);
+}
+
+export const PERCHES = BOUGHS.reduce((n, b) => n + b.perches.length, 0);

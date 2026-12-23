@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from "react"
+import { setCalm, useCalm } from "./media"
 import { themes, type Theme, applyTheme, setStoredTheme } from "./theme"
 
 interface SettingsButtonProps {
 	currentTheme: Theme
 	onThemeChange: (theme: Theme) => void
+	/** The button is at the top of the window, so its panel hangs from there. */
+	below?: boolean
 }
 
-export function SettingsButton({ currentTheme, onThemeChange }: SettingsButtonProps) {
+export function SettingsButton({ currentTheme, onThemeChange, below = false }: SettingsButtonProps) {
 	const [isOpen, setIsOpen] = useState(false)
+	const calm = useCalm()
 	const panelRef = useRef<HTMLDivElement>(null)
 	const buttonRef = useRef<HTMLButtonElement>(null)
 
@@ -45,7 +49,7 @@ export function SettingsButton({ currentTheme, onThemeChange }: SettingsButtonPr
 				type="button"
 				onClick={() => setIsOpen(!isOpen)}
 				aria-expanded={isOpen}
-				title="Vivarium lighting (themes)"
+				title="Settings: movement and lighting"
 				className="flex h-12 w-12 items-center justify-center rounded-full border border-theme-border bg-theme-panel/80 text-theme-text shadow-lg backdrop-blur-sm transition hover:bg-theme-panel hover:shadow-xl"
 			>
 				<svg
@@ -63,7 +67,7 @@ export function SettingsButton({ currentTheme, onThemeChange }: SettingsButtonPr
 					/>
 					<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
 				</svg>
-				<span className="sr-only">Vivarium lighting</span>
+				<span className="sr-only">Settings: movement and lighting</span>
 			</button>
 
 			{isOpen && (
@@ -74,12 +78,26 @@ export function SettingsButton({ currentTheme, onThemeChange }: SettingsButtonPr
 					/>
 					<div
 						ref={panelRef}
-						className="absolute bottom-16 right-0 z-50 max-h-[70vh] w-72 rounded-lg border border-theme-border bg-theme-panel p-4 shadow-xl"
+						// Against the window and not the button, so that it fits on the
+						// smallest one, and it scrolls as a whole when it must.
+						className={
+							"fixed inset-x-3 z-50 max-h-[calc(100svh-7rem)] overflow-y-auto rounded-lg border border-theme-border bg-theme-panel p-4 shadow-xl sm:w-72 " +
+							(below ? "top-16 sm:right-auto" : "bottom-14 sm:left-auto sm:right-36")
+						}
 					>
+						<label className="mb-4 flex min-h-11 cursor-pointer items-center gap-3 text-theme-text-primary">
+							<input
+								type="checkbox"
+								checked={calm}
+								onChange={(e) => setCalm(e.target.checked)}
+								className="h-5 w-5 accent-theme-accent"
+							/>
+							Stop all movement
+						</label>
 						<h3 className="font-display mb-1 text-lg text-theme-text-primary">
 							Vivarium lighting
 						</h3>
-						<div className="max-h-[calc(70vh-7rem)] space-y-2 overflow-y-auto pr-1">
+						<div className="space-y-2">
 							{themes.map((theme) => (
 								<button
 									key={theme.id}

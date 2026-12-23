@@ -1,15 +1,11 @@
 import { useEffect, useState, type CSSProperties, type RefObject } from "react";
-import { Plate } from "../vivarium/artwork";
-import type { ArtworkKey } from "../vivarium/artwork";
 
 // What happens around Baggie while he introduces the place, one beat per
 // INTRO line. Decoration only: aria-hidden, and never rendered without motion.
 //
-//   0  house   scraps fly in from off-screen and stick to his can
-//   1  name    the name is stamped behind him, sparks off the can
-//   2  animals a few of the collection scuttle past along the floor
-//   3  tools   a spanner floats up, he looks at it, it fades from mind
-//   4  welcome the scraps pack back into the can on the way in
+//   0  name    the name is stamped behind him, sparks off the can
+//   1  house   scraps fly in from off-screen and stick to his can
+// On the way in, the scraps pack back into the can.
 
 type Vars = CSSProperties & Record<`--${string}`, string>;
 
@@ -24,8 +20,6 @@ const SCRAPS: { kind: "leaf" | "twig" | "pebble"; from: [number, number]; at: [n
 	{ kind: "pebble", from: [45, 55], at: [62, 92], rot: 0 },
 	{ kind: "leaf", from: [0, -70], at: [30, 96], rot: 100 },
 ];
-
-const PARADE: ArtworkKey[] = ["lacewing", "cephalote", "firefly", "aphid"];
 
 function Scrap({ kind }: { kind: "leaf" | "twig" | "pebble" }) {
 	if (kind === "leaf")
@@ -44,37 +38,20 @@ function Scrap({ kind }: { kind: "leaf" | "twig" | "pebble" }) {
 	return <span className="block h-3 w-4 rounded-[45%] bg-theme-comment/70" />;
 }
 
-function Spanner() {
-	return (
-		<svg viewBox="0 0 48 48" className="w-10 text-theme-text-secondary">
-			<path
-				d="M30 6 a10 10 0 0 0 -8 14 L 6 36 a4 4 0 0 0 6 6 L 28 26 a10 10 0 0 0 14 -8 l -6 6 -6 -2 -2 -6 Z"
-				fill="currentColor"
-				fillOpacity="0.2"
-				stroke="currentColor"
-				strokeWidth="2"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	);
-}
-
 export function GateStage({ step, packing }: { step: number | null; packing: boolean }) {
 	if (step === null) return null;
 	return (
 		<div aria-hidden="true" className="pointer-events-none absolute inset-0">
-			{step >= 1 && (
-				<span
-					className={
-						"bw-stamp absolute left-1/2 top-[10%] -z-10 whitespace-nowrap font-display text-[clamp(3rem,14vw,7rem)] font-semibold leading-none text-theme-accent/15 " +
-						(packing ? "bw-fade-out" : "")
-					}
-				>
-					smiþ·weorc
-				</span>
-			)}
+			<span
+				className={
+					"bw-stamp absolute left-1/2 top-[10%] -z-10 whitespace-nowrap font-display text-[clamp(3rem,14vw,7rem)] font-semibold leading-none text-theme-accent/15 " +
+					(packing ? "bw-fade-out" : "")
+				}
+			>
+				smiþ·weorc
+			</span>
 
-			{SCRAPS.map((s, i) => (
+			{step >= 1 && SCRAPS.map((s, i) => (
 				<span
 					key={i}
 					className={"absolute " + (packing ? "bw-pack" : "bw-fly-in")}
@@ -93,7 +70,7 @@ export function GateStage({ step, packing }: { step: number | null; packing: boo
 				</span>
 			))}
 
-			{step === 1 &&
+			{step === 0 &&
 				Array.from({ length: 10 }, (_, i) => {
 					const a = (i / 10) * Math.PI * 2;
 					return (
@@ -110,36 +87,14 @@ export function GateStage({ step, packing }: { step: number | null; packing: boo
 					);
 				})}
 
-			{step === 2 &&
-				PARADE.map((art, i) => (
-					<span
-						key={art}
-						className="bw-scuttle absolute bottom-0 left-1/2 text-theme-text-secondary"
-						style={{ animationDelay: `${i * 650}ms` } as Vars}
-					>
-						<Plate artwork={art} className="bw-wiggle h-8 w-14" />
-					</span>
-				))}
-
-			{step === 3 && (
-				<span className="bw-forget absolute -top-2 right-[-30%]">
-					<Spanner />
-				</span>
-			)}
 		</div>
 	);
 }
 
 // A stage light on Baggie. The room is dark until he pops out of the can,
-// then the pool of light follows the intro: wide for the name, sweeping
-// after the parade, tight on the spanner, and thrown open on the way in.
-const SPOT: Record<number, { r: string; x: string; y: string }> = {
-	0: { r: "150px", x: "0px", y: "0px" },
-	1: { r: "min(300px, 60vw)", x: "0px", y: "-30px" },
-	2: { r: "130px", x: "0px", y: "20px" },
-	3: { r: "70px", x: "70px", y: "-60px" },
-	4: { r: "170px", x: "0px", y: "-20px" },
-};
+// then the pool of light widens for the name and is thrown open on the way in.
+const SPOT = { r: "150px", x: "0px", y: "0px" };
+const SPOT_NAME = { r: "min(300px, 60vw)", x: "0px", y: "-30px" };
 
 export function Spotlight({
 	anchor,
@@ -166,7 +121,7 @@ export function Spotlight({
 	const spot = open
 		? { r: "150vmax", x: "0px", y: "0px" }
 		: lit
-			? (SPOT[step ?? 0] ?? SPOT[0])
+			? (step === null ? SPOT : SPOT_NAME)
 			: { r: "0px", x: "0px", y: "0px" };
 
 	return (
@@ -174,8 +129,7 @@ export function Spotlight({
 			aria-hidden="true"
 			className={
 				"bw-spotlight pointer-events-none absolute inset-0 z-10 " +
-				(step === 1 && !open ? "bw-spot-flicker " : "") +
-				(step === 2 && !open ? "bw-spot-sweep " : "") +
+				(step === 0 && !open ? "bw-spot-flicker " : "") +
 				(open ? "bw-spot-open" : "")
 			}
 			style={

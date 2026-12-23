@@ -21,62 +21,394 @@
 }
 
 html {
+	background: var(--color-theme-bg);
 	font-family: var(--font-sans);
-	scrollbar-width: none;
+	/* A card locks the page, which takes the scrollbar away. */
+	scrollbar-gutter: stable;
+	scrollbar-width: thin;
+	scrollbar-color: var(--color-theme-comment) var(--color-theme-bg);
+	/* The nav bar covers the bottom of the window. */
+	scroll-padding-bottom: 4rem;
 }
-html::-webkit-scrollbar {
-	display: none;
-}
-
-:focus-visible {
-	outline: 2px solid var(--color-theme-accent);
-	outline-offset: 3px;
-}
-
-* {
-	-webkit-font-smoothing: antialiased;
-	-moz-osx-font-smoothing: grayscale;
+@media (prefers-reduced-motion: no-preference) {
+	html { scroll-behavior: smooth; }
 }
 
-
-.stamp {
-	display: inline-block;
-	font-family: var(--font-mono);
-	font-size: 0.625rem;
-	font-weight: 600;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
-	line-height: 1;
-	color: var(--color-theme-text-secondary);
-	border: 1.5px solid currentColor;
-	border-radius: 3px 6px 4px 7px / 6px 4px 7px 3px;
-	padding: 3px 6px;
-	transform: rotate(-2deg);
-	opacity: 0.85;
-	mask-image: repeating-linear-gradient(
-		37deg,
-		rgb(0 0 0 / 0.82) 0 2px,
-		rgb(0 0 0) 2px 5px
-	);
+:root {
+	/* White ink under a difference blend: it comes out light on dark and dark
+	   on light, so one drawing can cross an edge between the two. */
+	--glass-ink: #f7f0e1;
 }
 
-/* Ruled lines behind the taxonomy table on a specimen card. Local
-   attachment keeps the rules pinned to the text if the card scrolls. Only
-   from small-tablet width: on a phone the rows stack label over value and
-   no longer keep to a fixed pitch. */
-@media (min-width: 640px) {
-	.index-card-lines {
-		background-attachment: local;
-		background-image: repeating-linear-gradient(
-			to bottom,
-			transparent 0,
-			transparent 27px,
-			color-mix(in srgb, var(--color-theme-border) 55%, transparent) 27px,
-			color-mix(in srgb, var(--color-theme-border) 55%, transparent) 28px
-		);
+@layer components {
+	.display-heavy {
+		font-family: var(--font-display);
+		font-weight: 900;
+		font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 1;
+		line-height: 0.88;
+		padding-bottom: 0.12em;
+		letter-spacing: -0.03em;
+		word-spacing: 0.08em;
 	}
-}
 
+	.stratum-title {
+		font-family: var(--font-display);
+		font-size: clamp(2.2rem, 4vw, 3.25rem);
+		font-weight: 700;
+		line-height: 1.05;
+		color: var(--color-theme-text-primary);
+	}
+
+	.big-link {
+		display: inline-block;
+		padding-block: 0.6rem;
+		font-weight: 600;
+		color: var(--color-theme-text-primary);
+		text-decoration: underline;
+		text-decoration-thickness: 2px;
+		text-underline-offset: 5px;
+	}
+	.big-link:hover { color: var(--color-theme-accent); }
+
+	.quiet-button {
+		min-height: 2.75rem;
+		padding: 0.4rem 1rem;
+		border: 2px solid var(--color-theme-comment);
+		color: var(--color-theme-text-primary);
+	}
+	.quiet-button:hover:not(:disabled) { border-color: var(--color-theme-text-primary); }
+	.quiet-button:disabled { opacity: 0.55; }
+
+	/* The nav's beetle, which has to show up on every floor it rolls over. */
+	.beetle-track { color: var(--glass-ink); mix-blend-mode: difference; }
+
+	@keyframes ant-step {
+		50% { transform: translateY(-4px) rotate(1.5deg); }
+	}
+
+	/* One slice of ground from the tank's floor down, darker the deeper it
+	   goes. --deep is how much of the topsoil's colour is left. The first
+	   value is what the tank's two bands of soil add up to at the front, so
+	   the ground carries on through the glass. */
+	.stratum {
+		position: relative;
+		background: var(--soil);
+		--soil: color-mix(in srgb, var(--color-theme-border) var(--deep), var(--color-theme-bg));
+	}
+	.stratum:not([data-layer="0"])::before {
+		content: "";
+		position: absolute;
+		inset: -1.6rem 0 auto;
+		height: 1.7rem;
+		background: var(--soil);
+		clip-path: polygon(0 60%, 7% 20%, 16% 48%, 27% 8%, 38% 40%, 49% 16%, 58% 55%, 69% 22%, 80% 50%, 91% 10%, 100% 44%, 100% 100%, 0 100%);
+	}
+	.stratum[data-layer="0"] { --deep: 68.5%; }
+	.stratum[data-layer="1"] { --deep: 50%; }
+	.stratum[data-layer="2"] { --deep: 32%; }
+	.stratum[data-layer="3"] { --deep: 16%; }
+	.stratum[data-layer="4"] { --deep: 0%; }
+
+	/* The words keep clear of the root and its ants, which run down the right. */
+	.page-pad { padding-inline: 6vw max(6vw, 2.6rem); }
+	@media (min-width: 64rem) and (pointer: fine) {
+		/* And of Baggie, who stands there. */
+		.page-pad { padding-right: 9.5rem; }
+	}
+
+	/* Two machines and whoever helps them. --ground is where they stand. */
+	.talk-stage { --tall: clamp(21rem, 46svh, 34rem); --ground: clamp(3rem, 5vw, 5rem); height: var(--tall); }
+	.talk-machine {
+		bottom: calc(var(--ground) + 1.7rem);
+		width: clamp(5.4rem, 13vw, 11rem);
+		translate: -50% 0;
+		color: var(--color-theme-text-secondary);
+	}
+	/* The line between the two sides, and what each is called. */
+	.talk-side {
+		inset-block: 0;
+		z-index: 2;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 45%;
+		padding-bottom: calc(var(--ground) - 2.1rem);
+		color: var(--color-theme-text-secondary);
+	}
+	.talk-side[data-side="client"] { left: 0; }
+	.talk-side[data-side="server"] { left: 45%; border-left: 2px dashed var(--color-theme-comment); }
+	.talk-side[data-here] { color: var(--color-theme-text-primary); font-weight: 600; }
+	@media (max-width: 639px) {
+		.talk-machine:first-child { left: 3.2rem !important; }
+		.talk-machine:nth-child(2) { left: calc(100% - 3.4rem) !important; }
+		.talk-side { width: 50%; }
+		.talk-side[data-side="server"] { left: 50%; }
+	}
+	.talk-screen {
+		inset: 12% 8% 30%;
+		display: grid;
+		place-items: center;
+		text-align: center;
+		font-family: var(--font-mono);
+		font-size: clamp(0.75rem, 1.25vw, 1.05rem);
+		line-height: 1.2;
+		color: var(--color-theme-text-primary);
+	}
+	.talk-air { bottom: calc(var(--ground) + var(--tall) * 0.33); height: 0; z-index: 3; }
+	.talk-paper {
+		position: absolute;
+		left: 0;
+		bottom: 0;
+		padding: 0.45rem 0.8rem;
+		font-family: var(--font-mono);
+		font-size: clamp(0.85rem, 1.2vw, 1.05rem);
+		white-space: nowrap;
+		color: var(--color-theme-bg);
+		background: var(--color-theme-accent);
+	}
+	.talk-paper > span { display: block; }
+	.talk-tag { margin-top: 0.15rem; padding-top: 0.15rem; border-top: 1px solid currentColor; font-size: 0.85em; font-weight: 600; }
+	/* Over the helper's head. */
+	.talk-mind {
+		z-index: 5;
+		bottom: calc(var(--ground) + var(--tall) * 0.5);
+		display: flex;
+		width: min(21rem, 78vw);
+		flex-direction: column-reverse;
+		align-items: center;
+		gap: 0.7rem;
+		transform: translateX(-50%);
+		pointer-events: none;
+	}
+	.talk-thought {
+		position: relative;
+		padding: 0.7rem 1rem;
+		border: 2px solid var(--color-theme-text-primary);
+		border-radius: 1.4rem;
+		font-family: var(--font-hand);
+		font-size: 1.15rem;
+		line-height: 1.3;
+		text-align: center;
+		color: var(--color-theme-text-primary);
+		background: var(--color-theme-bg);
+	}
+	/* A thought, so its tail is a row of bubbles. */
+	.talk-thought::after {
+		content: "";
+		position: absolute;
+		left: 50%;
+		top: calc(100% + 1px);
+		width: 0.8rem;
+		height: 0.55rem;
+		border: 2px solid var(--color-theme-text-primary);
+		border-radius: 50%;
+		background: var(--color-theme-bg);
+	}
+	.talk-memory { font-family: var(--font-mono); font-size: 0.95rem; line-height: 1.45; color: var(--color-theme-text); background: var(--color-theme-bg); }
+	.talk-memory > p { font-family: var(--font-sans); font-size: 0.875rem; }
+	.talk-memory li { color: var(--color-theme-text-primary); }
+	.talk-paper[data-reply] { background: var(--color-theme-text-primary); }
+	.talk-paper[data-lost] { color: var(--color-theme-text); background: var(--color-theme-border); text-decoration: line-through; }
+	.talk-paper[data-signed]::after {
+		content: "";
+		position: absolute;
+		right: -0.8rem;
+		top: -0.8rem;
+		width: 1.7rem;
+		height: 1.7rem;
+		border-radius: 50%;
+		background: var(--color-theme-text-primary);
+		box-shadow: inset 0 0 0 3px var(--color-theme-text-primary), inset 0 0 0 5px var(--color-theme-bg);
+	}
+	/* Waiting in the middle until it is needed, then dragged to its mark. */
+	.talk-helper {
+		bottom: var(--ground);
+		z-index: 4;
+		margin-left: 0;
+		transform: translateX(-50%);
+		color: var(--color-theme-text-secondary);
+		opacity: 0.35;
+		touch-action: none;
+	}
+	.talk-helper[data-placed] { opacity: 1; color: var(--color-theme-text-primary); }
+	.talk-helper[data-ready] { opacity: 1; color: var(--color-theme-accent); cursor: grab; animation: come-on 2.4s ease-in-out infinite; }
+	.talk-helper[data-ready]:active { cursor: grabbing; animation: none; }
+	@keyframes come-on { 0%, 60%, 100% { transform: translateX(-50%); } 72%, 84% { transform: translateX(-50%) translateY(-0.7rem) rotate(-2deg); } }
+	@media (max-width: 639px) {
+		.talk-helper { max-width: 28vw; }
+		.talk-spot { max-width: 30vw; }
+		.talk-mind { left: 50% !important; gap: 0.5rem; }
+		.talk-thought { padding: 0.5rem 0.8rem; font-size: 1rem; }
+		.talk-side { font-size: 0.875rem; }
+	}
+	.talk-spot {
+		bottom: calc(var(--ground) + 4px);
+		width: calc(var(--tall) * 0.46);
+		height: calc(var(--tall) * 0.36);
+		translate: -50% 0;
+		padding-top: 0.2rem;
+		border: 3px dashed var(--color-theme-accent);
+		font-family: var(--font-hand);
+		font-size: 1.2rem;
+		line-height: 1;
+		text-align: center;
+		color: var(--color-theme-accent);
+		visibility: hidden;
+	}
+	.talk-spot[data-shown] { visibility: visible; }
+	.talk-act { animation: talk-act 0.45s ease-out; transform-origin: 50% 100%; }
+	@keyframes talk-act { 35% { transform: scale(1.08, 0.94) rotate(-4deg); } }
+	.drag-label {
+		position: absolute;
+		left: 50%;
+		bottom: 100%;
+		translate: -50% 0;
+		font-family: var(--font-hand);
+		font-size: 1.35rem;
+		white-space: nowrap;
+		color: var(--color-theme-text-primary);
+	}
+	.talk-lamp {
+		left: 66%;
+		top: 32%;
+		width: 44%;
+		aspect-ratio: 1;
+		background: radial-gradient(circle, #f4e38a 0 14%, rgb(244 227 138 / 0.45) 34%, transparent 70%);
+		animation: lantern-flash 3.2s linear infinite;
+	}
+
+	/* Repletes' belly, measured off the drawing. */
+	.honey-belly { left: 27.8%; top: 5%; width: 53.6%; height: 92%; border-radius: 50%; }
+	.honey { background: var(--color-theme-accent); transition: height 0.8s ease-out; }
+
+	/* Everything under the tank is one cave. Only its roof has an edge: the
+	   underside of the ground the tank stands on. The soil changes on the way
+	   down, each part starting on the colour the one above it ends on. The
+	   colours lie behind the root, which is what the isolation is for. */
+	.underground {
+		isolation: isolate;
+		--soil-top: color-mix(in srgb, var(--color-theme-border) 34%, var(--color-theme-bg));
+		--soil-loam: color-mix(in srgb, var(--color-theme-border) 14%, var(--color-theme-bg));
+		--soil-clay: color-mix(in srgb, var(--color-theme-accent) 9%, var(--color-theme-bg));
+		--soil-stone: color-mix(in srgb, var(--color-theme-comment) 13%, var(--color-theme-bg));
+		background: var(--color-theme-bg);
+	}
+	.underground :is(section, footer) { --from: var(--to); }
+	.underground :is(section, footer)::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: linear-gradient(var(--from), var(--to));
+	}
+	#level-topsoil { --from: var(--soil-top); --to: var(--soil-loam); }
+	#talking { --to: var(--soil-loam); }
+	#collection { --from: var(--soil-loam); --to: var(--soil-clay); }
+	#food-web { --to: var(--soil-clay); --color-theme-panel: var(--soil-clay); }
+	#level-roots { --from: var(--soil-clay); --to: var(--soil-stone); }
+	#opinions { --to: var(--soil-stone); }
+	#level-deep { --from: var(--soil-stone); --to: var(--color-theme-bg); }
+	#elsewhere, .underground footer { --to: var(--color-theme-bg); }
+	.underground::before {
+		content: "";
+		position: absolute;
+		inset: -1px 0 auto;
+		z-index: 1;
+		height: 3.4rem;
+		background: color-mix(in srgb, var(--color-theme-border) 68.5%, var(--color-theme-bg));
+		clip-path: polygon(0 0, 100% 0, 100% 52%, 93% 90%, 85% 48%, 74% 72%, 66% 38%, 54% 100%, 43% 50%, 34% 76%, 22% 40%, 12% 88%, 0 46%);
+	}
+	.cave-root { color: color-mix(in srgb, var(--color-theme-border) 72%, var(--color-theme-bg)); }
+	.cave-stones {
+		--stone: color-mix(in srgb, var(--color-theme-border) 34%, var(--color-theme-bg));
+		background:
+			radial-gradient(ellipse 58px 40px, var(--stone) 98%, transparent) 12vw 180px / 61vw 1130px,
+			radial-gradient(ellipse 34px 26px, var(--stone) 98%, transparent) 40vw 620px / 83vw 1490px,
+			radial-gradient(ellipse 84px 52px, var(--stone) 98%, transparent) 55vw 400px / 97vw 1910px;
+	}
+	/* Flat on top, to walk on, and broken off underneath. */
+	.ledge {
+		position: relative;
+		height: clamp(3rem, 5vw, 5rem);
+		background: linear-gradient(
+			color-mix(in srgb, var(--color-theme-comment) 45%, var(--color-theme-border)) 0 6px,
+			var(--color-theme-border) 6px
+		);
+		clip-path: polygon(0 0, 100% 0, 99% 16%, 92% 24%, 87% 44%, 78% 38%, 70% 62%, 58% 52%, 47% 80%, 34% 66%, 22% 96%, 9% 84%, 0 100%);
+	}
+	.ledge-thin { height: 1.6rem; }
+	.ledge[data-from="right"] { transform: scaleX(-1); }
+	.lane:not([data-placed]) .resident { visibility: hidden; }
+	.resident { color: var(--color-theme-text-primary); transform-origin: 50% 100%; }
+	.resident:is(:hover, :focus-visible) { color: var(--color-theme-accent); }
+	.resident[data-still]:hover > :last-child { animation: ant-step 0.24s ease-in-out infinite; }
+
+	/* A page of the field guide with nobody on it yet. */
+	.guide-blank { color: color-mix(in srgb, var(--color-theme-comment) 45%, var(--soil)); filter: blur(3px); }
+	.found-one { animation: found-one 0.6s cubic-bezier(0.3, 1.6, 0.5, 1); }
+	@keyframes found-one { from { scale: 2.2; color: var(--color-theme-accent); } }
+
+	/* A scrap of paper, as in the tank's tray. */
+	.bait-scrap {
+		display: inline-block;
+		padding: 0.45rem 0.7rem;
+		font-family: var(--font-mono);
+		font-size: 0.875rem;
+		line-height: 1.3;
+		color: var(--color-theme-bg);
+		background: var(--color-theme-text);
+	}
+	button.bait-scrap:hover,
+	button.bait-scrap[aria-pressed="true"] { background: var(--color-theme-accent); }
+	@media (pointer: coarse) {
+		button.bait-scrap,
+		.find-row a[target] { min-height: 2.75rem; min-width: 2.75rem; }
+		.find-row a[target] { display: inline-flex; align-items: center; }
+	}
+	li:nth-child(3n + 1) > .bait-scrap { rotate: -1.5deg; }
+	li:nth-child(3n) > .bait-scrap { rotate: 1.2deg; }
+	.bait-dropped .bait-scrap { background: var(--color-theme-accent); rotate: -2deg; }
+	.bait-dropped { animation: bait-drop 0.3s cubic-bezier(0.5, 0, 1, 0.6); }
+	@keyframes bait-drop { from { transform: translateY(-9rem); } }
+
+	.trail {
+		border-bottom: 14px solid color-mix(in srgb, var(--color-theme-comment) 45%, var(--color-theme-border));
+	}
+	.trail-animal {
+		color: var(--color-theme-text);
+		transform-origin: 50% 100%;
+	}
+	.trail-animal[data-lit] { color: var(--color-theme-accent); z-index: 20 !important; }
+	.trail-step { animation: ant-step 0.24s ease-in-out 5; }
+	.trail-animal[data-lit] .trail-step { animation-iteration-count: infinite; }
+	.trail-face[data-flip] { scale: -1 1; }
+	/* A cocoon has no legs. */
+	.trail-roll { animation: trail-roll 1.6s cubic-bezier(0.3, 0.1, 0.4, 1); }
+	@keyframes trail-roll { from { rotate: -720deg; } }
+	.trail-name { transform: translateX(-50%); }
+	.kind-heading {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 0.9rem;
+		padding-block: 0.9rem;
+		border-bottom: 2px solid var(--color-theme-comment);
+		color: var(--color-theme-text);
+	}
+	summary.kind-heading { cursor: pointer; list-style: none; }
+	summary.kind-heading::-webkit-details-marker { display: none; }
+	summary.kind-heading::before {
+		content: "+";
+		width: 1rem;
+		font-family: var(--font-mono);
+		font-size: 1.25rem;
+		color: var(--color-theme-text-primary);
+	}
+	.kind-fold[open] > summary::before { content: "-"; }
+	.kind-fold[open] { margin-bottom: 1.5rem; }
+	summary.kind-heading:hover { border-color: var(--color-theme-accent); }
+	.find-row[data-lit] { background: color-mix(in srgb, var(--color-theme-accent) 12%, transparent); }
+}
 
 /* First visit: index.html sets data-gate before anything paints and App
    takes it off once Bagworm's greeting is up. In between, this is the same
@@ -100,13 +432,12 @@ html[data-gate] body::before {
 }
 
 /* A scrap of paper with one thing written on it: in the tray under the
-   tank, and again on the floor once it has been dropped in. The same paper
-   and ink as the photo frames. */
+   tank, and again on the floor once it has been dropped in. */
 .vivarium-crumb {
 	display: inline-block;
 	padding: 2px 6px;
 	font-family: var(--font-mono);
-	font-size: 0.6875rem;
+	font-size: 0.8125rem;
 	line-height: 1.3;
 	white-space: nowrap;
 	color: var(--color-theme-bg);
@@ -131,7 +462,7 @@ button.vivarium-crumb:nth-of-type(even) {
 /* Lights out. Everything in the tank goes dim at once, as it would, and
    only what is marked data-lit keeps its own light. */
 .vivarium-glass[data-lights="out"] {
-	background-color: rgb(0 0 0 / 0.65);
+	background-color: #0b0a07;
 }
 .vivarium-glass[data-lights="out"] > :not([data-lit]) {
 	filter: brightness(0.4);
@@ -169,11 +500,34 @@ button.vivarium-crumb:nth-of-type(even) {
 	15% { opacity: 0.2; }
 }
 
-.vivarium-glass {
-	box-shadow:
-		inset 0 2px 22px rgb(0 0 0 / 0.35),
-		inset 0 -12px 28px -12px rgb(0 0 0 / 0.4);
+.vivarium-critter {
+	color: var(--glass-ink);
+	mix-blend-mode: difference;
+	/* The drawings are thin lines, and shrunk to an animal's size they fade.
+	   This is the same line again, a hair wider. */
+	filter: drop-shadow(0 0 0.5px var(--glass-ink)) drop-shadow(0 0 0.5px var(--glass-ink));
 }
+.vivarium-glass[data-lights="out"] .vivarium-critter { mix-blend-mode: normal; }
+
+/* The tree, its twigs and whatever is passing for one are all one colour,
+   until the pointer or the focus is on the one with a pulse. */
+.bark,
+.vivarium-critter.vivarium-perched {
+	color: color-mix(in srgb, var(--color-theme-comment) 22%, var(--color-theme-border));
+	mix-blend-mode: normal;
+	filter: none;
+}
+/* Somebody asked the field guide where this one is. */
+:is(.vivarium-critter, .resident)[data-sought] {
+	color: var(--color-theme-accent) !important;
+	mix-blend-mode: normal;
+	filter: none;
+	outline: 3px dashed var(--color-theme-accent);
+	outline-offset: 10px;
+}
+.vivarium-critter.vivarium-perched:is(:hover, :focus-visible) { color: var(--color-theme-text-primary); }
+.twig { transform-origin: 50% 100%; transition: transform 0.35s ease-in; }
+.twig[data-picked] { transform: rotate(12deg) scaleY(0.8); }
 
 @keyframes viv-shake {
 	0%, 100% { transform: translate3d(0, 0, 0); }
@@ -186,172 +540,11 @@ button.vivarium-crumb:nth-of-type(even) {
 	animation: viv-shake 0.42s ease-in-out;
 }
 
-/* Leg pairs offset by half a cycle (.bug-leg-b), so a walk reads as walking. */
-@keyframes bug-step {
-	0%, 100% { transform: rotate(-5deg); }
-	50% { transform: rotate(5deg); }
+/* Baggie is drawn for a dark room. On a light one his pale outline needs one
+   of its own. theme.ts says which it is. */
+html[data-light] .mascot {
+	filter: drop-shadow(0 0 0.7px var(--color-theme-text-primary)) drop-shadow(0 0 0.7px var(--color-theme-text-primary));
 }
-.bug-leg {
-	animation: bug-step 0.42s ease-in-out infinite;
-	transform-origin: 60% 50%;
-}
-.bug-leg-b {
-	animation-delay: -0.21s;
-}
-
-@keyframes bug-flutter {
-	0%, 100% { transform: scaleY(1); }
-	50% { transform: scaleY(0.88); }
-}
-.bug-wing {
-	animation: bug-flutter 2.6s ease-in-out infinite;
-}
-
-
-/* A backdrop filter, not an overlay, so it brightens whatever is beneath. */
-.lens-glass {
-	backdrop-filter: brightness(1.25) contrast(1.08) saturate(1.15);
-	background: radial-gradient(
-		circle at 32% 28%,
-		rgb(255 255 255 / 0.16),
-		rgb(255 255 255 / 0.03) 46%,
-		transparent 70%
-	);
-}
-
-/* While the lens is out, the real cursor would sit in the middle of the
-   glass and look wrong, so it goes away over the page itself. */
-body.lens-active,
-body.lens-active * {
-	cursor: none !important;
-}
-
-/* The controls keep their cursor. Hiding it everywhere means the one
-   button that puts the lens down is a button you cannot see yourself
-   aiming at, which turns a toy into a trap. */
-body.lens-active .lens-exempt,
-body.lens-active .lens-exempt * {
-	cursor: pointer !important;
-}
-
-
-/* Ruled every 32px. From tablet width up, a margin line runs down the page. */
-.journal-page {
-	background-image: repeating-linear-gradient(
-		to bottom,
-		transparent 0,
-		transparent 31px,
-		color-mix(in srgb, var(--color-theme-border) 40%, transparent) 31px,
-		color-mix(in srgb, var(--color-theme-border) 40%, transparent) 32px
-	);
-}
-@media (min-width: 768px) {
-	.journal-page {
-		background-image:
-			linear-gradient(
-				to right,
-				transparent calc(max(3vmin, 16px) + var(--margin) + 0.9rem),
-				color-mix(in srgb, var(--color-theme-comment) 45%, transparent) 0,
-				color-mix(in srgb, var(--color-theme-comment) 45%, transparent) calc(max(3vmin, 16px) + var(--margin) + 0.9rem + 1px),
-				transparent 0
-			),
-			repeating-linear-gradient(
-				to bottom,
-				transparent 0,
-				transparent 31px,
-				color-mix(in srgb, var(--color-theme-border) 40%, transparent) 31px,
-				color-mix(in srgb, var(--color-theme-border) 40%, transparent) 32px
-			);
-	}
-}
-
-/* Crosses the top edge, then is gone for a while, so it reads as an event rather than a conveyor. */
-@keyframes stray-walk {
-	0% { transform: translateX(-3rem); opacity: 1; }
-	45% { transform: translateX(calc(100cqw + 3rem)); opacity: 1; }
-	45.01%, 100% { transform: translateX(calc(100cqw + 3rem)); opacity: 0; }
-}
-.stray-ant {
-	animation: stray-walk 40s linear infinite;
-	animation-delay: 6s;
-}
-@keyframes stray-step {
-	0%, 100% { transform: rotate(-4deg) translateY(0); }
-	50% { transform: rotate(4deg) translateY(-1px); }
-}
-.stray-ant button > span {
-	animation: stray-step 0.3s ease-in-out infinite;
-}
-
-/* A print being peeled off the wall: lifted above its neighbours, with the
-   shadow of something held up off the page. Back under the tape it eases
-   home; the transition is switched off while it follows the pointer. */
-.polaroid-print {
-	transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s;
-}
-.polaroid-print[data-lifted] {
-	z-index: 30;
-	cursor: grabbing;
-	box-shadow: 8px 14px 0 rgb(0 0 0 / 0.3);
-}
-
-@keyframes photo-turn {
-	from { transform: scaleX(0); }
-	to { transform: scaleX(1); }
-}
-.photo-turn {
-	animation: photo-turn 0.25s ease-out;
-}
-
-/* Journal pages: one at a time once the script is running (index.html sets
-   data-js). Without it every page shows, one after another. */
-html[data-js] .journal-section:not([data-current]) {
-	display: none;
-}
-/* The incoming page slides in from the side it was turned from. Only moved,
-   never faded: its words are readable from the first frame. */
-@keyframes page-in-right {
-	from { transform: translateX(2.5rem); }
-}
-@keyframes page-in-left {
-	from { transform: translateX(-2.5rem); }
-}
-[data-turned-from="right"] > .journal-section[data-current] {
-	animation: page-in-right 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-}
-[data-turned-from="left"] > .journal-section[data-current] {
-	animation: page-in-left 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-}
-/* The tabs only exist to switch pages, so there is nothing to show
-   without the script; the pages are all on screen then anyway. */
-html:not([data-js]) .journal-tab {
-	display: none;
-}
-
-/* Picked up by one corner and tipped back, to look underneath. */
-.keepsake-lift {
-	transform-origin: 90% 10%;
-	transition: transform 0.35s ease-out, opacity 0.35s;
-}
-.keepsake-lift[data-lifted] {
-	transform: translate(35%, -45%) rotate(-28deg);
-	opacity: 0.6;
-}
-
-
-@keyframes specimen-idle {
-	0%, 100% { transform: rotate(-1.4deg) translateY(0); }
-	50% { transform: rotate(1.4deg) translateY(-2px); }
-}
-.specimen-idle {
-	animation: specimen-idle 3.4s ease-in-out infinite;
-	transform-origin: 50% 90%;
-}
-.group:hover .specimen-idle,
-.group:focus-visible .specimen-idle {
-	animation-duration: 0.5s;
-}
-
 
 @keyframes bw-slide-in {
 	0% { transform: translateX(-70vw) rotate(-8deg); }
@@ -434,25 +627,6 @@ html:not([data-js]) .journal-tab {
 }
 .bw-spark { animation: bw-spark 0.6s ease-out both; animation-delay: 0.25s; }
 
-@keyframes bw-scuttle {
-	0% { transform: translateX(-60vw); }
-	100% { transform: translateX(60vw); }
-}
-.bw-scuttle { animation: bw-scuttle 2.6s linear both; }
-@keyframes bw-wiggle {
-	0%, 100% { transform: rotate(-4deg) translateY(0); }
-	50% { transform: rotate(4deg) translateY(-2px); }
-}
-.bw-wiggle { animation: bw-wiggle 0.22s ease-in-out infinite; }
-
-@keyframes bw-forget {
-	0% { transform: translateY(20px); opacity: 0; filter: blur(0); }
-	20% { transform: translateY(0) rotate(-10deg); opacity: 1; }
-	50% { transform: translateY(-4px) rotate(8deg); opacity: 1; filter: blur(0); }
-	100% { transform: translateY(-30px) rotate(20deg); opacity: 0; filter: blur(6px); }
-}
-.bw-forget { animation: bw-forget 3.6s ease-in-out both; }
-
 @property --r { syntax: "<length>"; inherits: true; initial-value: 0px; }
 @property --sx { syntax: "<length>"; inherits: true; initial-value: 0px; }
 @property --sy { syntax: "<length>"; inherits: true; initial-value: 0px; }
@@ -490,38 +664,28 @@ html:not([data-js]) .journal-tab {
 	0%, 100% { opacity: 1; } 8% { opacity: 0.4; } 12% { opacity: 1; } 18% { opacity: 0.6; } 22% { opacity: 1; }
 }
 .bw-spot-flicker { animation: bw-spot-flicker 0.9s steps(1) both; }
-@keyframes bw-spot-sweep {
-	0% { --sx: 0px; }
-	15% { --sx: -38vw; }
-	85% { --sx: 38vw; }
-	100% { --sx: 0px; }
-}
-.bw-spot-sweep { animation: bw-spot-sweep 4.6s ease-in-out both; }
-
 /* The vivarium's own loop is disabled in JS (Vivarium.tsx bails before
    requestAnimationFrame), so what is left here is the CSS decoration. */
 @media (prefers-reduced-motion: reduce) {
-	.bug-leg,
-	.bug-wing,
 	.vivarium-shake,
 	.bw-slide-in,
 	.bw-boing,
 	.bw-bob,
 	.bw-bubble,
 	.bw-zzz span,
-	.specimen-idle,
-	.stray-ant,
-	.stray-ant button > span {
+	.trail-step,
+	.trail-roll,
+	.found-one,
+	.resident[data-still]:hover > :last-child,
+	.talk-act,
+	.talk-lamp,
+	.talk-helper[data-ready],
+	.trail-animal[data-lit] .trail-step,
+	.bait-dropped {
 		animation: none;
 	}
-	.keepsake-lift,
-	.polaroid-print {
-		transition: none;
-	}
-	.photo-turn,
-	.journal-section[data-current] {
-		animation: none !important;
-	}
+	.honey { transition: none; }
+	.twig { transition: none; }
 	/* No flashing: at night the lantern is simply lit. */
 	.vivarium-glass[data-lights="out"] .vivarium-lantern {
 		animation: none;
@@ -531,6 +695,10 @@ html:not([data-js]) .journal-tab {
 		transition: none;
 	}
 }
+
+/* A jigsaw piece, and the cut around it. */
+.web-cut { color: var(--color-theme-comment); }
+.web-piece:is([data-lifted], :focus-visible) .web-cut { color: var(--color-theme-accent); stroke-width: 9; }
 
 /* The food web's gust, just before it falls to pieces. */
 .web-gust {
@@ -546,67 +714,21 @@ html:not([data-js]) .journal-tab {
 	.web-gust { animation: none; }
 }
 
-/* The collection's cabinet: drawer fronts, the open one pulled out. */
-.drawer-front {
-	box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.25);
-	transition: transform 200ms ease-out, box-shadow 200ms ease-out;
+/* Asked for in the settings: the same as a device that prefers less motion. */
+html[data-calm] { scroll-behavior: auto; }
+html[data-calm] *,
+html[data-calm] *::before,
+html[data-calm] *::after {
+	animation: none !important;
+	transition: none !important;
 }
-.drawer-front:hover {
-	transform: translateY(1px);
-}
-.drawer-front[data-open] {
-	transform: translateY(5px);
-	box-shadow: 0 6px 0 rgb(0 0 0 / 0.35), inset 0 -3px 0 rgb(0 0 0 / 0.25);
-}
-.drawer-front[data-open] .drawer-pull {
-	background: var(--color-theme-accent, currentColor);
-}
+html[data-calm] .vivarium-glass[data-lights="out"] .vivarium-lantern { opacity: 1; }
 
-/* The tray slides out from under the cabinet: a reveal, never a fade. */
-.drawer-tray {
-	background-image: radial-gradient(circle, rgb(127 127 127 / 0.18) 1px, transparent 1.5px);
-	background-size: 18px 18px;
-	animation: drawer-out 450ms cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-@keyframes drawer-out {
-	from {
-		transform: translateY(-1.25rem);
-		clip-path: inset(0 0 100% 0);
-	}
-	to {
-		transform: none;
-		clip-path: inset(0 0 -2rem 0);
-	}
-}
-
-/* Foil on iridescent prints. --holo-x and --holo-y are where the light falls,
-   set from the pointer, or from the phone's tilt. */
-.holo-foil {
-	background:
-		linear-gradient(
-			115deg,
-			transparent 35%,
-			rgb(255 140 190 / 0.4) 42%,
-			rgb(255 230 150 / 0.4) 47%,
-			rgb(150 240 200 / 0.4) 52%,
-			rgb(150 200 255 / 0.4) 57%,
-			rgb(200 160 255 / 0.4) 62%,
-			transparent 70%
-		);
-	background-size: 300% 300%;
-	background-position: calc(var(--holo-x, 0.5) * 100%) calc(var(--holo-y, 0.5) * 100%);
-	mix-blend-mode: soft-light;
-	opacity: 0;
-	transition: opacity 200ms ease-out;
-}
-.group:hover .holo-foil {
-	opacity: 0.6;
-}
-@media (prefers-reduced-motion: reduce) {
-	.drawer-tray { animation: none; }
-	.drawer-front { transition: none; }
-}
-/* No hover on a touch screen: a faint sheen all the time, moved by tilting. */
-@media (hover: none) {
-	.holo-foil { opacity: 0.35; }
+/* High contrast mode paints every background one colour, and the drawings are
+   backgrounds cut to shape. */
+@media (forced-colors: active) {
+	.plate { forced-color-adjust: none; background-color: CanvasText; }
+	a:hover > .plate,
+	a:focus-visible > .plate { background-color: Highlight; }
+	.vivarium-critter { mix-blend-mode: normal; filter: none; }
 }

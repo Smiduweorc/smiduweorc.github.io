@@ -11,7 +11,15 @@
 	     scripts/prerender.ts, from src/seo.ts. -->
 	<!--seo-->
 	<script>
-		document.documentElement.setAttribute("data-js", "");
+		// Somebody who chose the plain list last time gets it again, unless they
+		// followed a link to a part of the front page. view.ts writes the key.
+		try {
+			if (location.pathname === "/" && !location.hash && localStorage.getItem("smiduweorc-view") === "simple") {
+				location.replace("/simple/");
+			}
+		} catch (e) {
+			/* storage blocked: nothing was remembered */
+		}
 		// First visit to the front page: Bagworm's greeting will cover it once
 		// the script loads. Mark it now so the page stays blank until then
 		// (index.css, the gate cover) instead of flashing up and vanishing.
@@ -22,6 +30,12 @@
 			}
 		} catch (e) {
 			/* storage blocked: greeting.ts skips the greeting too */
+		}
+		// media.ts writes this one, from the settings.
+		try {
+			if (localStorage.getItem("smiduweorc-calm") === "1") document.documentElement.setAttribute("data-calm", "");
+		} catch (e) {
+			/* storage blocked: the device's own setting still counts */
 		}
 		// theme.ts writes this key on every change.
 		(function () {

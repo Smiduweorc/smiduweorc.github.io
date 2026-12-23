@@ -6,14 +6,14 @@ import {
 	useState,
 	type ReactNode,
 } from "react";
+import { useDialog } from "../dialog";
 import { useCoarsePointer, usePrefersReducedMotion } from "../media";
+import { SIMPLE_PATH, rememberView } from "../view";
 import { GateStage, Spotlight } from "./GateStage";
 
-// Ported from grml's lab. The behaviour is unchanged. The two-audience gate is gone:
-// this site has one audience (developers), so the cold open greets you and gets out of
-// the way rather than asking which tour you want.
+// Ported from grml's lab. The cold open says what the site is, and offers the
+// simple version of it to whoever would rather have that.
 //
-// Frame-accurate behaviour spec: image_assets/bagworm/svg/BEHAVIOUR.md
 // All frames share the same width and are registered on the can's base, so
 // bottom-centre alignment keeps the animation stable across swaps.
 
@@ -49,9 +49,9 @@ const FRAME_ASPECT = 800 / 1029;
 // remark (e.g. a hovered/tapped project card). See bagwormQuip() below.
 const QUIP_EVENT = "bagworm:quip";
 
-/** Ask Bagworm to walk over to `anchor` and say `line`. No-op if he's mid
- * drag/drop or dizzy. Same guard as section-following. */
-export function bagwormQuip(anchor: HTMLElement | null, line: string) {
+/** Ask Bagworm to say `line`, or without one to stop talking. No-op if he's
+ * mid drag/drop or dizzy. Same guard as section-following. */
+export function bagwormQuip(anchor: HTMLElement | null, line?: string) {
 	if (!anchor) return;
 	window.dispatchEvent(
 		new CustomEvent(QUIP_EVENT, { detail: { anchor, line } }),
@@ -60,27 +60,22 @@ export function bagwormQuip(anchor: HTMLElement | null, line: string) {
 
 const LINES = {
 	hi: "oh! hi!",
-	welcome:
-		"the whole collection is alive in there. (no cybersecurity, promise.) mind the glass.",
 	enter: "go on then, have a poke around!",
 	impatient: "...still there?",
 	dizzy: "w-woah...",
 };
 
+// What the site is comes first: plenty of people go in after one line.
 const INTRO: ReactNode[] = [
-	"i'm a bagworm. i build my house out of whatever's lying around.",
 	<>
-		so does{" "}
-		<span className="font-display text-xl font-semibold text-theme-accent">
-			Smiduweorc
-		</span>
-		. smith-work: tools made from the code we got tired of writing twice.
+		i&apos;m baggie, and this is{" "}
+		<span className="font-display text-xl font-semibold text-theme-accent">Smiduweorc</span>. we make tools for
+		programmers, most of them named after an animal that does something similar.
 	</>,
-	"every one is named after an animal that already does its job. nature shipped it first. we just wrote it down.",
-	"the best tools are the ones you forget you're holding.",
-	LINES.welcome,
+	"i'm a bagworm: a caterpillar that builds its own house out of twigs and leaves. i found a can. the animals live in there. mind the glass.",
 ];
-const INTRO_BEAT_MS = [5000, 6200, 7200, 6200];
+const INTRO_BEAT_MS = 9000;
+const IMPATIENT_MS = 15_000;
 
 // A phone's accelerometer is the closest thing touch has to a cursor: it is
 // continuous, and it says which way you are leaning. iOS 13+ only hands it
@@ -217,9 +212,7 @@ function EnterButton({
 			<button
 				{...consider}
 				onClick={onEnter}
-				// Outlined in the lamp's colour on the bubble's own paper, and
-				// only lit up once you are on it.
-				className="rounded-lg border border-theme-accent bg-theme-panel px-4 py-2 text-sm font-medium text-theme-text-primary transition-colors hover:bg-theme-accent hover:text-theme-bg focus-visible:bg-theme-accent focus-visible:text-theme-bg"
+				className="min-h-11 rounded-lg border border-theme-accent bg-theme-panel px-4 py-2 text-sm font-medium text-theme-text-primary transition-colors hover:bg-theme-accent hover:text-theme-bg focus-visible:bg-theme-accent focus-visible:text-theme-bg"
 			>
 				{label}
 			</button>
@@ -254,7 +247,7 @@ function WormImage({
 				draggable={false}
 				onPointerDown={onPointerDown}
 				className={
-					"pointer-events-auto absolute inset-x-0 bottom-0 w-full select-none " +
+					"mascot pointer-events-auto absolute inset-x-0 bottom-0 w-full select-none " +
 					(boing ? "bw-boing " : "") +
 					(interactive ? "cursor-grab touch-none" : "")
 				}
@@ -279,6 +272,7 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 	const [boing, setBoing] = useState(false);
 	const [fading, setFading] = useState(false);
 	const [lit, setLit] = useState(false);
+	const box = useRef<HTMLDivElement>(null);
 	const wormRef = useRef<HTMLDivElement>(null);
 	const answered = useRef(false);
 	const impatientTimer = useRef<number | null>(null);
@@ -296,23 +290,32 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 		stopImpatience();
 		impatientTimer.current = timers.later(() => {
 			if (answered.current) return;
-			setLine(LINES.impatient);
+			// Under what he said before, which may still be being read.
+			setLine(
+				<span className="flex flex-col gap-2">
+					<span>{INTRO[INTRO.length - 1]}</span>
+					<span>{LINES.impatient}</span>
+				</span>,
+			);
 			let left = true;
 			setFrame("leanL");
 			swayInterval.current = timers.every(() => {
 				left = !left;
 				setFrame(left ? "leanL" : "leanR");
 			}, 900);
-		}, 6500);
+		}, IMPATIENT_MS);
 	}, [reduced, stopImpatience, timers]);
 
-	// The cold open, frame by frame (BEHAVIOUR.md, cold open).
+	// The cold open, frame by frame.
 	useEffect(() => {
 		if (reduced) {
 			// No talking in turns without motion: the whole introduction at
 			// once, so nobody has to wait for it.
-			timers.later(() => setFrame("hi"), 300);
 			timers.later(() => {
+				if (!answered.current) setFrame("hi");
+			}, 300);
+			timers.later(() => {
+				if (answered.current) return;
 				setStage("ask");
 				setFrame("talk");
 				setLine(
@@ -325,45 +328,39 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 			}, 1200);
 			return;
 		}
-		// The door stays open throughout, so nobody is made to sit through it.
 		timers.later(() => {
+			if (answered.current) return;
 			setFrame("front");
 			setBoing(true);
 			setLit(true);
-		}, 1000);
-		timers.later(() => setBoing(false), 1650);
+		}, 550);
+		timers.later(() => setBoing(false), 1150);
 		timers.later(() => {
+			if (answered.current) return;
 			setFrame("hi");
 			setLine(LINES.hi);
-		}, 1800);
+		}, 750);
 		timers.later(() => {
 			if (answered.current) return;
 			setStage("ask");
 			setFrame("talk");
 			setStep(0);
-		}, 3200);
+		}, 1600);
 	}, []);
 
-	// One line at a time. Each moves on by itself once it has had time to be
-	// read, or straight away on "next"; the last one waits for "let me in".
+	// One line at a time. The first moves on by itself once it has had time to
+	// be read, and the way in is there from the start.
 	useEffect(() => {
 		if (step === null || reduced) return;
 		setLine(INTRO[step]);
 		// What Baggie does while each line is up; GateStage does the rest.
-		const moves: [number, Frame | "boing"][] = [
-			[[0, "talk"], [500, "leanL"], [1100, "leanR"], [1700, "talk"]],
-			[[0, "front"], [200, "boing"], [400, "talk"]],
-			[[0, "leanL"], [1200, "front"], [2200, "leanR"], [3400, "talk"]],
-			[[0, "front"], [800, "leanR"], [2600, "talk"]],
-			[[0, "hi"], [900, "talk"]],
-		][step] as [number, Frame | "boing"][] ?? [];
-		const ids = moves.map(([at, m]) =>
+		const moves: [number, Frame][] =
+			step === 0
+				? [[0, "talk"], [500, "leanL"], [1100, "leanR"], [1700, "talk"]]
+				: [[0, "hi"], [900, "talk"]];
+		const ids = moves.map(([at, move]) =>
 			window.setTimeout(() => {
-				if (answered.current) return;
-				if (m === "boing") {
-					setBoing(true);
-					window.setTimeout(() => setBoing(false), 600);
-				} else setFrame(m);
+				if (!answered.current) setFrame(move);
 			}, at),
 		);
 		const clear = () => ids.forEach(clearTimeout);
@@ -373,15 +370,13 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 		}
 		const id = window.setTimeout(
 			() => setStep((s) => (s === null ? s : s + 1)),
-			INTRO_BEAT_MS[step] ?? 3000,
+			INTRO_BEAT_MS,
 		);
 		return () => {
 			clear();
 			clearTimeout(id);
 		};
 	}, [step, reduced, armImpatience]);
-
-	const last = reduced || step === INTRO.length - 1;
 
 	const onHover = useCallback(
 		(leaning: boolean) => {
@@ -407,28 +402,21 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 			setStage("leave");
 			setFrame("can");
 			setLine(null);
-		}, 1400);
-		timers.later(() => setFading(true), 1800);
-		timers.later(onDone, 2400);
+		}, 700);
+		timers.later(() => setFading(true), 900);
+		timers.later(onDone, 1400);
 	}, [onDone, stopImpatience, timers]);
 
-	// Escape is the way out of any dialog, this one included, even before
-	// the button has appeared.
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") enter();
-		};
-		document.addEventListener("keydown", onKey);
-		return () => document.removeEventListener("keydown", onKey);
-	}, [enter]);
+	useDialog(true, box, enter);
 
 	return (
 		<div
+			ref={box}
 			role="dialog"
 			aria-modal="true"
 			aria-label="Welcome to the Smiduweorc vivarium"
 			className={
-				"fixed inset-0 z-[60] flex flex-col items-center justify-center bg-theme-bg px-6 transition-opacity duration-500 " +
+				"fixed inset-0 z-[60] bg-theme-bg transition-opacity duration-500 " +
 				(fading ? "pointer-events-none opacity-0" : "opacity-100")
 			}
 		>
@@ -440,33 +428,47 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 					open={stage === "react" || stage === "leave"}
 				/>
 			)}
-			<div ref={wormRef} className="flex w-full max-w-sm flex-col items-center">
-				<div className="relative z-20 mb-4 min-h-[7.5rem] w-full max-w-xs">
-					{line && (
-						<Bubble className="mx-auto text-center">
-							<span>{line}</span>
-							{stage === "ask" && (
-								<EnterButton
-									label={last ? "let me in" : "next"}
-									onEnter={last ? enter : () => setStep((s) => (s ?? 0) + 1)}
-									onHover={onHover}
-								/>
+			<button type="button" onClick={onDone} className="quiet-button absolute right-3 top-3 z-30 bg-theme-bg sm:right-5 sm:top-4">
+				skip
+			</button>
+			{/* Centred inside a min-h-full wrapper, so on a short window the
+			    first line is scrolled to rather than cut off. */}
+			<div className="absolute inset-0 z-20 overflow-y-auto">
+				<div className="flex min-h-full flex-col items-center justify-center px-6 py-16">
+					<div ref={wormRef} className="flex w-full max-w-sm flex-col items-center">
+						<div aria-live="polite" className="relative z-20 mb-4 min-h-[7.5rem] w-full max-w-xs">
+							{line && (
+								<Bubble className="mx-auto text-center">
+									<span>{line}</span>
+									{stage === "ask" && (
+										<>
+											<EnterButton label="let me in" onEnter={enter} onHover={onHover} />
+											<a
+												href={SIMPLE_PATH}
+												onClick={() => rememberView("simple")}
+												className="mt-1 inline-flex min-h-11 items-center underline decoration-theme-comment underline-offset-4 hover:text-theme-accent"
+											>
+												or just show me the list
+											</a>
+										</>
+									)}
+								</Bubble>
 							)}
-						</Bubble>
-					)}
-				</div>
-				<div className={"relative w-32 " + (reduced ? "" : "bw-slide-in")}>
-					{!reduced && <GateStage step={step} packing={stage === "react" || stage === "leave"} />}
-					<WormImage
-						frame={frame}
-						boing={boing}
-						bob={
-							!reduced &&
-							!boing &&
-							(frame === "front" || frame === "talk") &&
-							stage !== "leave"
-						}
-					/>
+						</div>
+						<div className={"relative w-32 " + (reduced ? "" : "bw-slide-in")}>
+							{!reduced && <GateStage step={step} packing={stage === "react" || stage === "leave"} />}
+							<WormImage
+								frame={frame}
+								boing={boing}
+								bob={
+									!reduced &&
+									!boing &&
+									(frame === "front" || frame === "talk") &&
+									stage !== "leave"
+								}
+							/>
+						</div>
+					</div>
 				</div>
 			</div>
 		</div>
@@ -474,13 +476,17 @@ export function BagwormGate({ onDone }: { onDone: () => void }) {
 }
 
 
-type ParkedMode = "popped" | "napping" | "dizzy" | "ducked";
+type ParkedMode = "popped" | "napping" | "dizzy";
 
 type Pos = { x: number; y: number };
 
-// Drag/idle tuning. See BEHAVIOUR.md, Interactions.
+// Drag/idle tuning.
 const DRAG_FLOP_AT = 6; // px of horizontal travel before he flops that way
 const NAP_AFTER_MS = 9000;
+/** How long a line stays up. Slow readers manage about two words a second. */
+const lineMs = (line: string) => Math.max(5000, 2000 + line.split(" ").length * 500);
+/** Where a phone has no room for him beside what is on the screen. */
+const NO_ROOM = "#talking, #food-web";
 const WAKE_DISTANCE_PX = 140;
 const WAKE_SCROLL_PX = 80; // scrolling this far wakes him where there's no cursor
 const TILT_LEAN_DEG = 20; // tilt past this and he leans with the phone
@@ -491,9 +497,16 @@ const EDGE_MARGIN = 12; // gap kept from the screen edges when parked
 const DROP_PX = 28; // how far he falls when you let go
 const SECTION_GRACE_MS = 11000; // pause section-following this long after a drag
 const SCROLL_SETTLE_MS = 260; // he only moves once scrolling has stopped
-const BUBBLE_CLEARANCE_PX = 100; // room the speech bubble needs above him
+const BUBBLE_CLEARANCE_PX = 170; // room the speech bubble needs above him
 
-export function BagwormParked({ sceneKey }: { sceneKey: string }) {
+export function BagwormParked({
+	sceneKey,
+	hint,
+}: {
+	sceneKey: string;
+	/** Something useful to say when he is poked. */
+	hint: () => string;
+}) {
 	const reduced = usePrefersReducedMotion();
 	const coarse = useCoarsePointer();
 	const timers = useTimers();
@@ -517,32 +530,21 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 
 	const wormSize = useCallback(() => {
 		const el = rootRef.current;
-		// Fallbacks match the w-14/w-16 box below, at the tallest frame's aspect.
+		// Fallbacks match the smaller box below, at the tallest frame's aspect.
 		return { w: el?.offsetWidth ?? 64, h: el?.offsetHeight ?? 82 };
-	}, []);
-
-	// The header is sticky at the very top of the page, so however close a
-	// heading sits to it, he still needs to stand below its bottom edge ,
-	// otherwise he ends up parked behind/under the header instead of beside
-	// the heading he's supposed to be greeting (worst for the wordmark, the
-	// very first heading on the page).
-	const topClearance = useCallback(() => {
-		const header = document.querySelector("header");
-		return (header?.getBoundingClientRect().bottom ?? 0) + EDGE_MARGIN;
 	}, []);
 
 	const clamp = useCallback(
 		(x: number, y: number): Pos => {
 			const { w, h } = wormSize();
-			return {
-				x: Math.max(8, Math.min(window.innerWidth - w - 8, x)),
-				y: Math.max(
-					topClearance(),
-					Math.min(window.innerHeight - h - 8, y),
-				),
-			};
+			const left = Math.max(8, Math.min(window.innerWidth - w - 8, x));
+			// The buttons in the corner are drawn over him, so there he stands
+			// on top of them.
+			const tools = document.querySelector(".corner-tools")?.getBoundingClientRect();
+			const floor = tools && left + w > tools.left ? tools.top : window.innerHeight;
+			return { x: left, y: Math.max(EDGE_MARGIN, Math.min(floor - h - 8, y)) };
 		},
-		[wormSize, topClearance],
+		[wormSize],
 	);
 
 	const applyPos = useCallback((animate: boolean) => {
@@ -556,16 +558,17 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 	}, []);
 
 	// Where he stands: always the same perch, bottom-right, above the
-	// lens and lighting buttons. Standing beside headings put him on top of
+	// settings button. Standing beside headings put him on top of
 	// whatever sat next to them (the tagline, the intro on a phone), so he
 	// stays out of the reading column and only his bubble ever reaches in.
 	const standBeside = useCallback(
 		(): Pos => {
 			const { w, h } = wormSize();
-			const tools = document.querySelector(".lens-exempt");
+			const tools =
+				document.querySelector(".corner-tools") ?? document.querySelector("nav[aria-label=Page]");
 			const floor =
 				(tools?.getBoundingClientRect().top ?? window.innerHeight) - 8;
-			return clamp(window.innerWidth - w - 24, floor - h);
+			return clamp(window.innerWidth - w - (window.innerWidth < 640 ? 4 : 24), floor - h);
 		},
 		[clamp, wormSize],
 	);
@@ -577,12 +580,12 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 
 	useEffect(() => {
 		const onResize = () => {
-			posRef.current = clamp(posRef.current.x, posRef.current.y);
+			posRef.current = standBeside();
 			applyPos(false);
 		};
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
-	}, [applyPos, clamp]);
+	}, [applyPos, standBeside]);
 
 	const doBoing = useCallback(() => {
 		if (reduced) return;
@@ -637,7 +640,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 	}, [backToFront, setWormLean, timers]);
 
 	useEffect(() => {
-		if (mode !== "popped") return;
+		if (reduced || mode !== "popped") return;
 		const nap = timers.later(() => {
 			// never doze off mid-drag or while landing from one
 			if (draggingRef.current || settling.current) return;
@@ -662,7 +665,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 			clearTimeout(nap);
 			clearInterval(lean);
 		};
-	}, [mode, idleEpoch, timers, wormSize]);
+	}, [reduced, mode, idleEpoch, timers, wormSize]);
 
 	// Wake from nap when the cursor comes near, or, with no cursor to come
 	// near with, when the page starts moving again. Scrolling is the only
@@ -698,9 +701,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 		};
 	}, [mode, backToFront, doBoing]);
 
-	// Walks over to the section you settled on, and says what that section is tagged with
-	// (data-bagworm-line).
-	const CONTEXT_LINE_MS = 6000;
+	// Says what the section you settled on is tagged with (data-bagworm-line).
 
 	const speakAt = useCallback(
 		(_anchor: HTMLElement | null, line?: string) => {
@@ -716,9 +717,8 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 			// A phone has no spare room for a bubble: it always lands on the
 			// text being read. There he only reacts to being poked.
 			if (window.innerWidth < 640) line = undefined;
-			if (modeRef.current === "napping" || modeRef.current === "ducked") {
-				backToFront();
-			}
+			// Awake, and done with whatever he was saying about somewhere else.
+			backToFront();
 			doBoing();
 			clearPendingSpeech();
 			if (line) {
@@ -728,7 +728,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 				speechClearRef.current = timers.later(() => {
 					speechClearRef.current = null;
 					if (modeRef.current === "popped") backToFront();
-				}, CONTEXT_LINE_MS);
+				}, lineMs(line));
 			}
 		},
 		[
@@ -746,9 +746,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 		(section: HTMLElement | null) => {
 			const heading = section?.querySelector<HTMLElement>("h1, h2") ?? section;
 			// A section's line is about what is in front of you, so it waits
-			// until the heading is actually on screen. On first load the
-			// first section is still below the tank, and "click the tabs"
-			// with no tabs in sight is noise.
+			// until the heading is actually on screen.
 			const r = heading?.getBoundingClientRect();
 			const visible = !!r && r.top >= 0 && r.bottom <= window.innerHeight;
 			speakAt(heading, visible ? section?.dataset.bagwormLine : undefined);
@@ -756,45 +754,25 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 		[speakAt],
 	);
 
-	// Finds whichever `main section` the reading line (35% down the
-	// viewport) currently sits in. Shared by the scroll-follow effect below
-	// and the scene-change effect, so both agree on "where he should be".
+	// Finds whichever tagged section the reading line (35% down the viewport)
+	// currently sits in, or none while that is still the tank.
 	const activeSection = useCallback((): {
 		index: number;
 		el: HTMLElement | null;
 	} => {
-		// Journal pages that are turned away are not displayed and have no
-		// box, so they would all read as sitting at the top of the screen.
 		const list = Array.from(
-			document.querySelectorAll<HTMLElement>("main section"),
-		).filter((s) => s.getClientRects().length > 0);
-		if (!list.length) return { index: -1, el: null };
-		const line = window.innerHeight * 0.35;
-		let index = 0;
-		list.forEach((s, i) => {
-			if (s.getBoundingClientRect().top <= line) index = i;
-		});
-		return { index, el: list[index] };
-	}, []);
-
-	// Whichever [data-bagworm-quip] element the reading line currently sits
-	// inside. On touch there is no hover, so what you have scrolled to the
-	// middle of the screen stands in for what you are pointing at.
-	const activeQuip = useCallback((): HTMLElement | null => {
-		const line = window.innerHeight * 0.42;
-		const list = Array.from(
-			document.querySelectorAll<HTMLElement>("[data-bagworm-quip]"),
+			document.querySelectorAll<HTMLElement>("main section[data-bagworm-line]"),
 		);
-		return (
-			list.find((el) => {
-				const r = el.getBoundingClientRect();
-				return r.top <= line && r.bottom >= line;
-			}) ?? null
-		);
+		// The last section is too short to reach the line.
+		const end = document.documentElement.scrollHeight - window.innerHeight;
+		const index =
+			window.scrollY >= end - 2
+				? list.length - 1
+				: list.map((s) => s.getBoundingClientRect().top <= window.innerHeight * 0.35).lastIndexOf(true);
+		return { index, el: list[index] ?? null };
 	}, []);
 
 	const lastActiveRef = useRef(-1);
-	const lastQuipRef = useRef<HTMLElement | null>(null);
 
 	useEffect(() => {
 		if (reduced) return;
@@ -806,20 +784,6 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 			const movedSection = index !== lastActiveRef.current;
 			lastActiveRef.current = index;
 			if (Date.now() - draggedAt.current < SECTION_GRACE_MS) return;
-			if (coarse) {
-				const card = activeQuip();
-				if (card !== lastQuipRef.current) {
-					lastQuipRef.current = card;
-					if (card) {
-						speakAt(card, card.dataset.bagwormQuip);
-						return;
-					}
-				} else if (card) {
-					// still parked on the same card; don't drag him back to
-					// the heading behind it
-					return;
-				}
-			}
 			if (movedSection) moveToSection(el);
 		};
 		const onScroll = () => {
@@ -831,25 +795,23 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 			window.removeEventListener("scroll", onScroll);
 			if (idle !== undefined) clearTimeout(idle);
 		};
-	}, [reduced, coarse, moveToSection, activeSection, activeQuip, speakAt]);
+	}, [reduced, moveToSection, activeSection]);
 
-	// The page swaps whole sections in place (nav-bar page/view switches)
-	// without a scroll event firing, so re-read what's under him whenever
-	// that happens and greet whatever landed there.
+	// A card opening or closing changes what is in front of the visitor without
+	// a scroll event, so what is under him is read again.
 	useEffect(() => {
 		if (reduced) return;
 		const { index, el } = activeSection();
 		lastActiveRef.current = index;
-		lastQuipRef.current = null; // different page, different cards
 		moveToSection(el);
 		// sceneKey is the only intended trigger.
 	}, [sceneKey, reduced, activeSection, moveToSection]);
 
-	// Other components summon him with bagwormQuip(), e.g. a hovered project card.
+	// Other components summon him with bagwormQuip(), e.g. when a card opens.
 	useEffect(() => {
 		if (reduced) return;
 		const onQuip = (e: Event) => {
-			const detail = (e as CustomEvent<{ anchor: HTMLElement; line: string }>)
+			const detail = (e as CustomEvent<{ anchor: HTMLElement; line?: string }>)
 				.detail;
 			if (!detail?.anchor) return;
 			speakAt(detail.anchor, detail.line);
@@ -932,17 +894,18 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 
 	const poke = useCallback(() => {
 		if (modeRef.current === "dizzy") return;
+		const says = hint();
 		clearPendingSpeech();
 		setWormLean(0);
 		doBoing();
 		setMode("popped");
-		setFrame("hi");
-		setLine(LINES.hi);
+		setFrame("talk");
+		setLine(says);
 		speechClearRef.current = timers.later(() => {
 			speechClearRef.current = null;
 			if (modeRef.current === "popped") backToFront();
-		}, 1600);
-	}, [backToFront, clearPendingSpeech, doBoing, setWormLean, timers]);
+		}, lineMs(says));
+	}, [hint, backToFront, clearPendingSpeech, doBoing, setWormLean, timers]);
 
 	const suppressClick = useRef(false);
 	const draggingRef = useRef(false);
@@ -962,11 +925,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 		settling.current = true;
 		setWormLean(0);
 		setFrame("front");
-		const { h } = wormSize();
-		const floor = Math.min(
-			posRef.current.y + DROP_PX,
-			window.innerHeight - h - 8,
-		);
+		const floor = clamp(posRef.current.x, posRef.current.y + DROP_PX).y;
 		let y = posRef.current.y;
 		let vel = 0;
 		let last = performance.now();
@@ -991,7 +950,7 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 			timers.frame(step);
 		};
 		timers.frame(step);
-	}, [applyPos, goDizzy, setWormLean, timers, wormSize]);
+	}, [applyPos, clamp, goDizzy, setWormLean, timers]);
 
 	const onPointerDown = useCallback(
 		(e: React.PointerEvent<HTMLImageElement>) => {
@@ -1062,6 +1021,26 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 
 	useEffect(() => () => endDragListeners.current?.(), []);
 
+	// On a phone he would stand on the words, so he steps aside while somebody
+	// reads down the page, and wherever there is something to watch or drag.
+	const [away, setAway] = useState(false);
+	useEffect(() => {
+		let last = window.scrollY;
+		const onScroll = () => {
+			const y = window.scrollY;
+			if (Math.abs(y - last) < 8) return;
+			const middle = window.innerHeight / 2;
+			const busy = [...document.querySelectorAll(NO_ROOM)].some((el) => {
+				const r = el.getBoundingClientRect();
+				return r.top < middle && r.bottom > middle;
+			});
+			setAway(busy || (y > last && y > 200));
+			last = y;
+		};
+		window.addEventListener("scroll", onScroll, { passive: true });
+		return () => window.removeEventListener("scroll", onScroll);
+	}, []);
+
 	const napping = mode === "napping";
 	const anchorRight =
 		typeof window !== "undefined" &&
@@ -1075,13 +1054,14 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 	return (
 		<div
 			ref={rootRef}
-			className="fixed z-40 w-14 sm:w-16"
+			className="fixed z-40 w-16 max-sm:data-[away]:invisible sm:w-24"
+			data-away={away || undefined}
 			data-testid="bagworm-parked"
 		>
 			{line && (
 				<div
 					className={
-						"absolute w-36 max-w-[70vw] " +
+						"absolute w-48 max-w-[70vw] " +
 						(bubbleBelow ? "top-full mt-2 " : "bottom-full mb-2 ") +
 						(anchorRight ? "right-0" : "left-0")
 					}
@@ -1111,17 +1091,17 @@ export function BagwormParked({ sceneKey }: { sceneKey: string }) {
 			    page underneath. */}
 			<button
 				type="button"
-				aria-label="Bagworm, the lab mascot. Poke him and he waves."
+				aria-label="Baggie the bagworm. Ask him for a hint."
 				onClick={() => {
 					if (suppressClick.current) {
 						suppressClick.current = false;
 						return;
 					}
 					// keyboard activation, reduced-motion clicks, and clicks
-					// while napping/ducked land here
+					// while napping land here
 					poke();
 				}}
-				className="pointer-events-none block w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent"
+				className="pointer-events-none block w-full rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-theme-accent"
 			>
 				<WormImage
 					frame={frame}

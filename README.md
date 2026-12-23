@@ -1,7 +1,7 @@
 # smiduweorc.github.io
 
-The Smiduweorc org site. A vivarium you can poke at, a cabinet of drawers, and
-one worm in a can.
+The Smiduweorc org site. A vivarium you can poke at, bait to find a project
+with, and one worm in a can.
 
 Live at <https://smiduweorc.github.io/>.
 
@@ -13,39 +13,55 @@ React, TypeScript, Vite and Tailwind v4. The deploy workflow builds with Node 24
 | --- | --- |
 | `src/specimens.ts` | Every project on the site, one entry per org repo. |
 | `src/vivarium/Vivarium.tsx` | The glass case. One rAF loop walks the critters and makes them dodge the pointer. |
+| `src/vivarium/Scenery.tsx` | The tree, plants, cave and levels. Stand-in drawings, to be replaced. |
 | `src/vivarium/artwork.tsx` | Maps a specimen to its drawing. |
-| `src/Cabinet.tsx` | The drawers. |
+| `src/BaitTrail.tsx` | The collection: a search box, the animals that come for what is typed, and the list. |
+| `src/bait.ts` | Which project matches which words, and the suggested ones. |
+| `src/Talking.tsx`, `src/talks.ts` | How machines talk: five problems, each shown with and without the animal that helps. |
+| `src/Burrow.tsx` | The ledges below the tank, the words on them and who walks there. |
+| `src/Roots.tsx` | The one root down the whole page, and the ants on it. |
+| `src/FieldGuide.tsx` | A page per animal, blank until it has been caught where it lives. |
+| `src/FoodWeb.tsx` | How the projects relate, in a wide and an upright layout, and its jigsaw, which is left out on touch. |
+| `src/BeetleNav.tsx` | The bar along the bottom. |
 | `src/SpecimenCard.tsx` | The field-guide card that opens when you click a specimen. |
-| `src/Magnifier.tsx` | The hand lens, which reveals `data-note` margin notes. |
 | `src/bagworm/` | The mascot. Ported from grml's lab. His frames are in `public/mascot/`. |
+| `src/Simple.tsx`, `src/view.ts` | The plain list at `/simple/`, and which of the two views a visitor chose. |
 | `src/route.ts` | The address of each specimen's own page. |
 | `src/seo.ts` | Titles, descriptions, structured data and the sitemap. |
 | `scripts/prerender.ts` | Writes every page's HTML at build time. |
-| `src/theme.ts` | The palettes. Everything else is styled against eight CSS variables, so a theme is a list of colours. |
+| `src/theme.ts` | The palettes. Nearly everything else is styled against eight CSS variables, so a theme is a list of colours. |
 
 ### Adding a project
 
 Add an entry to `SPECIMENS` in `src/specimens.ts`. It shows up in the right
-drawer automatically. Set `inTank: true` to also put it in the vivarium
-(the case is full at the moment). Each one in the tank needs its own entry in
-`TANK_DEPTH` in `Vivarium.tsx`, keyed by the specimen's `id`, or it falls back
-to the middle of the case and shares a floor line with whatever is already
-there.
+part of the list automatically, and its tags, tagline, language, habitat and
+diet are what the search matches. `plain` says what it does to somebody who has
+never written a program: the card opens with it, and `/simple/` shows only that.
+The install command comes from the npm or pkg.go.dev link. Words people use for
+the job that the entry does not go in `ALSO` in `src/bait.ts`.
+
+Its `level` says how deep in the vivarium it lives. One on the `tank` level
+needs an entry in `TANK_DEPTH` in `Vivarium.tsx`, keyed by its `id`, or it
+shares a floor line in the middle with whatever is already there. One on a
+lower level has to be put on a ledge in `App.tsx`, and needs a size and a pace
+in `WALKERS` in `Burrow.tsx` or it lies still.
 
 If the repo has its own drawing at `assets/logo.png` or `assets/logo.jpeg`,
 add it to `SOURCES` in `scripts/build-artwork.py`, run
 `python3 scripts/build-artwork.py` (needs Pillow), and add an `ARTWORK` entry
 with the ratio it prints. Otherwise point `art` at one of the drawn-here
-fallbacks (`cocoon`, `grub`).
+fallbacks (`cocoon`, `grub`). A drawing with its head on the left goes in
+`FACES_LEFT` in `artwork.tsx`, and one drawn from above in `FROM_ABOVE`.
 
-The tank's crumb tray offers each animal's `crumb`. Leave the field out and
-that animal is never fed. What an animal does besides walk (hold still, shed,
-copy itself) is set on its entry in `HABITS` in `Vivarium.tsx`.
+The tank's crumb tray offers each animal's `crumb`, and `fed` explains the meal.
+Leave `crumb` out and that animal is never fed. The dung beetle and the stick insect are skipped.
+What an animal does besides walk (guard its door, shed, copy itself) is set on
+its entry in `HABITS` in `Vivarium.tsx`.
 
 ### Pages
 
-The build renders the front page and one page per specimen, at
-`/field-guide/<id>/`, into plain HTML, so the site reads without JavaScript
+The build renders the front page, the plain list at `/simple/` and one page per
+specimen, at `/field-guide/<id>/`, into plain HTML, so the site reads without JavaScript
 and each project has an address a search engine can index. Opening a card
 moves the address bar to that page and closing it moves back.
 
@@ -83,9 +99,8 @@ rings and the bands on its wing cases kept as outlines rather than fill.
 `.github/workflows/deploy.yml` builds and publishes on every push to `main`.
 Set Settings > Pages > Source to GitHub Actions once and it takes over.
 
-The build is plain static files, so Pages needs nothing else from us. The one
-runtime network call is the npm download counts in `src/downloads.ts`, and a
-failed request shows nothing. `public/.nojekyll` is there in case the Pages source is
+The build is plain static files, so Pages needs nothing else from us.
+`public/.nojekyll` is there in case the Pages source is
 ever switched back to branch deploys, which would otherwise run Jekyll over the
 output.
 
@@ -100,10 +115,10 @@ match.
 Worth keeping true if you change things:
 
 - Everything reachable by clicking a critter is also reachable by keyboard, and
-  the whole collection is in the cabinet regardless.
+  the whole collection is in the list below the tank.
 - The vivarium's rAF loop does not start under `prefers-reduced-motion`. The
   critters get placed and left alone.
-- The hand lens has no hover to work with on touch, so it pins every note open
-  in place instead.
+- The animals on the bait trail are decoration. The list under it has the same
+  links, in the tab order, and is complete without JavaScript.
 - Themes exist because grml has colour vision deficiency. If you add one, check
   it rather than eyeballing it.
